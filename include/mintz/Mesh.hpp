@@ -9,10 +9,25 @@ namespace mintz {
 
 enum class Layout { Unique, CellByCell };
 
+// Sparse weights of a collection of simplices, one row per simplex. Row i holds
+// the entries offsets[i] <= j < offsets[i+1], and the pullback of a field onto
+// simplex i is the sum of values[j] * data[ids[j]].
 struct Weights {
+    std::vector<std::size_t> offsets{0};
     std::vector<std::int64_t> ids;
     std::vector<double> values;
-    double coverage = 0;  // fraction of the simplex that lies inside the mesh
+    std::vector<double> coverage;  // fraction of each simplex inside the mesh
+
+    std::size_t numberOfSimplices() const { return coverage.size(); }
+    // apply to a field; "result" receives one number per simplex
+    void pullback(const double* data, double* result) const {
+        for (std::size_t i = 0; i < coverage.size(); ++i) {
+            double sum = 0;
+            for (std::size_t j = offsets[i]; j < offsets[i + 1]; ++j)
+                sum += values[j] * data[ids[j]];
+            result[i] = sum;
+        }
+    }
 };
 
 class Mesh {
@@ -43,11 +58,15 @@ public:
     // vertex ids of a unique entity (1, 2, 4 or 8 values), in its orientation
     void entityVertices(int degree, std::int64_t id, std::int64_t* vertices) const;
 
-    // weights of the integral of the interpolated k-form over the k-simplex
-    // whose degree+1 vertices are given in "vertices" (3 values each)
-    Weights pullback(int degree, const double* vertices, Layout layout = Layout::Unique) const;
+    // weights of the integrals of the interpolated k-form over k-simplices;
+    // "vertices" holds numSimplices * (degree+1) * 3 values
+    Weights computeWeights(int degree, std::size_t numSimplices, const double* vertices,
+                           Layout layout = Layout::Unique) const;
 
 private:
+    // append the row of one simplex
+    void addSimplex(int degree, const double* vertices, Layout layout, Weights& weights) const;
+
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

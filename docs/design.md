@@ -4,8 +4,13 @@
 
 Given a k-form known by its degrees of freedom (DOFs) on an unstructured
 hexahedral mesh, and a k-dimensional simplex (point, segment, triangle,
-tetrahedron), mintz returns the integral of the interpolated form over the
-simplex as sparse weights: `value = sum_i weight[i] * data[id[i]]`.
+tetrahedron), mintz computes the integral of the interpolated form over the
+simplex. This is done in two steps:
+
+1. `compute_weights` takes a collection of simplices and returns sparse weights,
+   one row per simplex. This is the geometric, expensive part.
+2. `pullback` applies the weights to a field and returns one number per simplex:
+   `value = sum_i weight[i] * data[id[i]]`.
 
 The simplex is straight in the coordinate system the mesh points are given in.
 Any coordinate system can be used; periodicity and folding are not handled.

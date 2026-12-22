@@ -24,16 +24,23 @@ mintz_mesh_set_points(mesh, num_points, xyz);        /* 3 values per point */
 mintz_mesh_set_connectivity(mesh, num_cells, conn);  /* 8 ids per cell, VTK order */
 mintz_mesh_build(mesh);
 
-/* flux of a 2-form through a triangle; data has one value per mesh face */
-double value, coverage;
-double triangle[9] = {0.1, 0.1, 0.1,  0.9, 0.1, 0.1,  0.1, 0.9, 0.5};
-mintz_mesh_integrate(mesh, 2, MINTZ_LAYOUT_UNIQUE, triangle, data, &value, &coverage);
+/* geometry: weights for the flux of a 2-form through two triangles */
+double triangles[18] = {0.1, 0.1, 0.1,  0.9, 0.1, 0.1,  0.1, 0.9, 0.5,
+                        0.9, 0.1, 0.1,  0.9, 0.9, 0.5,  0.1, 0.9, 0.5};
+mintz_weights* weights;
+mintz_mesh_compute_weights(mesh, 2, MINTZ_LAYOUT_UNIQUE, 2, triangles, &weights);
 
+/* arithmetic, for every field: data has one value per mesh face */
+double flux[2];
+mintz_mesh_pullback(weights, data, flux, 2);
+
+mintz_weights_del(weights);
 mintz_mesh_del(mesh);
 ```
 
-`mintz_mesh_pullback` returns the weights instead, e.g. to assemble a regridding
-matrix. Check the return codes; `mintz_last_error()` describes the last failure.
+`mintz_weights_get_arrays` gives access to the weights in compressed row form, e.g.
+to assemble a regridding matrix, and to the fraction of each simplex that lies
+inside the mesh. Parts outside contribute nothing. Check the return codes; `mintz_last_error()` describes the last failure.
 
 ## Conventions and accuracy
 

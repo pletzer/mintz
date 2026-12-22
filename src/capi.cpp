@@ -1,14 +1,18 @@
 #include "mintz.h"
 
-#include <algorithm>
 #include <new>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #include "mintz/Mesh.hpp"
 
 struct mintz_mesh {
     mintz::Mesh mesh;
+};
+
+struct mintz_weights {
+    mintz::Weights weights;
 };
 
 namespace {
@@ -129,32 +133,54 @@ int mintz_mesh_get_entity_vertices(const mintz_mesh* mesh, int degree, int64_t i
     });
 }
 
-int mintz_mesh_pullback(const mintz_mesh* mesh, int degree, int layout,
-                        const double* vertices, size_t capacity, int64_t* ids,
-                        double* weights, size_t* num, double* coverage) {
+int mintz_mesh_compute_weights(const mintz_mesh* mesh, int degree, int layout,
+                               size_t num_simplices, const double* vertices,
+                               mintz_weights** weights) {
     return guard([&] {
-        require(mesh && vertices && num && (capacity == 0 || (ids && weights)));
-        const mintz::Weights w = mesh->mesh.pullback(degree, vertices, toLayout(layout));
-        *num = w.ids.size();
-        if (coverage) *coverage = w.coverage;
-        if (w.ids.size() > capacity)
-            return fail(MINTZ_ERROR_CAPACITY, "mintz: weight arrays are too small");
-        std::copy(w.ids.begin(), w.ids.end(), ids);
-        std::copy(w.values.begin(), w.values.end(), weights);
-        return int(MINTZ_SUCCESS);
+        require(weights);
+        *weights = nullptr;
+        require(mesh && (vertices || num_simplices == 0));
+        auto w = mesh->mesh.computeWeights(degree, num_simplices, vertices, toLayout(layout));
+        *weights = new mintz_weights{std::move(w)};
+        return MINTZ_SUCCESS;
     });
 }
 
-int mintz_mesh_integrate(const mintz_mesh* mesh, int degree, int layout,
-                         const double* vertices, const double* data, double* value,
-                         double* coverage) {
+int mintz_mesh_pullback(const mintz_weights* weights, const double* data, double* values,
+                        size_t num_values) {
     return guard([&] {
-        require(mesh && vertices && data && value);
-        const mintz::Weights w = mesh->mesh.pullback(degree, vertices, toLayout(layout));
-        double sum = 0;
-        for (size_t i = 0; i < w.ids.size(); ++i) sum += w.values[i] * data[w.ids[i]];
-        *value = sum;
-        if (coverage) *coverage = w.coverage;
+        require(weights);
+        const mintz::Weights& w = weights->weights;
+        if (num_values != w.numberOfSimplices())
+            throw std::invalid_argument("mintz: num_values must equal the number of simplices");
+        require((data || w.ids.empty()) && (values || num_values == 0));
+        w.pullback(data, values);
+        return MINTZ_SUCCESS;
+    });
+}
+
+void mintz_weights_del(mintz_weights* weights) { delete weights; }
+
+int mintz_weights_get_sizes(const mintz_weights* weights, size_t* num_simplices,
+                            size_t* num_entries) {
+    return guard([&] {
+        require(weights);
+        if (num_simplices) *num_simplices = weights->weights.numberOfSimplices();
+        if (num_entries) *num_entries = weights->weights.ids.size();
+        return MINTZ_SUCCESS;
+    });
+}
+
+int mintz_weights_get_arrays(const mintz_weights* weights, const size_t** offsets,
+                             const int64_t** ids, const double** values,
+                             const double** coverage) {
+    return guard([&] {
+        require(weights);
+        const mintz::Weights& w = weights->weights;
+        if (offsets) *offsets = w.offsets.data();
+        if (ids) *ids = w.ids.data();
+        if (values) *values = w.values.data();
+        if (coverage) *coverage = w.coverage.data();
         return MINTZ_SUCCESS;
     });
 }

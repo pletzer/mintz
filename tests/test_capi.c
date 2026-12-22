@@ -17,11 +17,17 @@ int main(void) {
     const double xyz[] = {0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0,
                           0, 0, 1, 1, 0, 1, 1, 1, 1, 0, 1, 1};
     const int64_t conn[] = {0, 1, 2, 3, 4, 5, 6, 7};
-    const double line[] = {0.1, 0.2, 0.3, 0.9, 0.7, 0.4};
-    double data[12], value, coverage, weights[12];
+    /* two segments: one inside, one half outside */
+    const double lines[] = {0.1, 0.2, 0.3, 0.9, 0.7, 0.4, -0.5, 0.5, 0.5, 0.5, 0.5, 0.5};
+    double data[12], values[2];
     int64_t ids[12], n, v[2];
     int signs[12], i;
-    size_t num;
+    size_t num_simplices, num_entries;
+    const size_t* offsets;
+    const int64_t* weight_ids;
+    const double* weights;
+    const double* coverage;
+    mintz_weights* w = NULL;
     mintz_mesh* mesh = NULL;
 
     CHECK(mintz_mesh_new(&mesh) == MINTZ_SUCCESS);
@@ -39,18 +45,22 @@ int main(void) {
         CHECK(mintz_mesh_get_entity_vertices(mesh, 1, ids[i], v) == MINTZ_SUCCESS);
         data[ids[i]] = xyz[3 * v[1]] - xyz[3 * v[0]];
     }
-    CHECK(mintz_mesh_integrate(mesh, 1, MINTZ_LAYOUT_UNIQUE, line, data, &value, &coverage) ==
+    CHECK(mintz_mesh_compute_weights(mesh, 1, MINTZ_LAYOUT_UNIQUE, 2, lines, &w) ==
           MINTZ_SUCCESS);
-    CHECK(fabs(value - 0.8) < 1e-12);
-    CHECK(fabs(coverage - 1) < 1e-12);
+    CHECK(mintz_weights_get_sizes(w, &num_simplices, &num_entries) == MINTZ_SUCCESS);
+    CHECK(num_simplices == 2);
+    CHECK(mintz_weights_get_arrays(w, &offsets, &weight_ids, &weights, &coverage) ==
+          MINTZ_SUCCESS);
+    CHECK(offsets[0] == 0 && offsets[2] == num_entries);
+    CHECK(fabs(coverage[0] - 1) < 1e-12 && fabs(coverage[1] - 0.5) < 1e-12);
+    CHECK(mintz_mesh_pullback(w, data, values, 1) == MINTZ_ERROR_ARGUMENT);
+    CHECK(mintz_mesh_pullback(w, data, values, 2) == MINTZ_SUCCESS);
+    CHECK(fabs(values[0] - 0.8) < 1e-12 && fabs(values[1] - 0.5) < 1e-12);
+    mintz_weights_del(w);
 
-    CHECK(mintz_mesh_pullback(mesh, 1, MINTZ_LAYOUT_UNIQUE, line, 0, NULL, NULL, &num, NULL) ==
-          MINTZ_ERROR_CAPACITY);
-    CHECK(num == 12);
-    CHECK(mintz_mesh_pullback(mesh, 1, MINTZ_LAYOUT_UNIQUE, line, 12, ids, weights, &num,
-                              &coverage) == MINTZ_SUCCESS);
-    CHECK(mintz_mesh_pullback(mesh, 4, MINTZ_LAYOUT_UNIQUE, line, 12, ids, weights, &num,
-                              NULL) == MINTZ_ERROR_ARGUMENT);
+    CHECK(mintz_mesh_compute_weights(mesh, 4, MINTZ_LAYOUT_UNIQUE, 1, lines, &w) ==
+          MINTZ_ERROR_ARGUMENT);
+    CHECK(w == NULL);
     mintz_mesh_del(mesh);
     printf("C API OK\n");
     return 0;

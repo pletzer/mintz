@@ -312,9 +312,20 @@ void Mesh::entityVertices(int degree, std::int64_t id, std::int64_t* vertices) c
     if (degree == 3) std::copy(&m.conn[8 * id], &m.conn[8 * id] + 8, vertices);
 }
 
-Weights Mesh::pullback(int degree, const double* vertices, Layout layout) const {
+Weights Mesh::computeWeights(int degree, std::size_t numSimplices, const double* vertices,
+                             Layout layout) const {
+    impl_->requireBuilt();
+    dofsPerCell(degree);  // checks the degree
+    Weights result;
+    result.offsets.reserve(numSimplices + 1);
+    result.coverage.reserve(numSimplices);
+    for (std::size_t i = 0; i < numSimplices; ++i)
+        addSimplex(degree, vertices + 3 * (degree + 1) * i, layout, result);
+    return result;
+}
+
+void Mesh::addSimplex(int degree, const double* vertices, Layout layout, Weights& result) const {
     const Impl& m = *impl_;
-    m.requireBuilt();
     const int ndofs = dofsPerCell(degree);
 
     Simplex target{degree, {}};
@@ -333,8 +344,11 @@ Weights Mesh::pullback(int degree, const double* vertices, Layout layout) const 
         return std::abs(dot(n, s.v[3] - s.v[0]));
     };
     const double total = measure(target);
-    Weights result;
-    if (!(total > 0)) return result;  // degenerate simplex: the integral is zero
+    if (!(total > 0)) {  // degenerate simplex: the integral is zero
+        result.offsets.push_back(result.ids.size());
+        result.coverage.push_back(0);
+        return;
+    }
 
     std::map<std::int64_t, double> sum;
     double covered = 0;
@@ -402,8 +416,8 @@ Weights Mesh::pullback(int degree, const double* vertices, Layout layout) const 
         result.ids.push_back(id);
         result.values.push_back(value);
     }
-    result.coverage = covered / total;
-    return result;
+    result.offsets.push_back(result.ids.size());
+    result.coverage.push_back(covered / total);
 }
 
 } // namespace mintz

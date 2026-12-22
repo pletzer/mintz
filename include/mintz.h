@@ -15,12 +15,12 @@ extern "C" {
 #endif
 
 typedef struct mintz_mesh mintz_mesh;
+typedef struct mintz_weights mintz_weights;
 
 enum {
     MINTZ_SUCCESS = 0,
     MINTZ_ERROR_ARGUMENT = 1,
-    MINTZ_ERROR_MESH = 2,
-    MINTZ_ERROR_CAPACITY = 3
+    MINTZ_ERROR_MESH = 2
 };
 
 enum {
@@ -51,19 +51,31 @@ int mintz_mesh_get_cell_dofs(const mintz_mesh* mesh, int degree, int64_t cell,
 int mintz_mesh_get_entity_vertices(const mintz_mesh* mesh, int degree, int64_t id,
                                    int64_t* vertices);
 
-/* Weights of the integral of the interpolated k-form over a k-simplex with
- * vertices[3*(degree+1)]. On input "capacity" is the length of ids and weights;
- * *num is set to the number of weights. If that exceeds the capacity, nothing is
- * copied and MINTZ_ERROR_CAPACITY is returned. coverage (may be NULL) is the
- * fraction of the simplex inside the mesh. */
-int mintz_mesh_pullback(const mintz_mesh* mesh, int degree, int layout,
-                        const double* vertices, size_t capacity, int64_t* ids,
-                        double* weights, size_t* num, double* coverage);
+/* Compute the weights of the integrals of the interpolated k-form over
+ * num_simplices k-simplices; vertices holds num_simplices*(degree+1)*3 values.
+ * Free the result with mintz_weights_del. */
+int mintz_mesh_compute_weights(const mintz_mesh* mesh, int degree, int layout,
+                               size_t num_simplices, const double* vertices,
+                               mintz_weights** weights);
 
-/* pullback applied to a field: *value = sum of weight * data[id] */
-int mintz_mesh_integrate(const mintz_mesh* mesh, int degree, int layout,
-                         const double* vertices, const double* data, double* value,
-                         double* coverage);
+/* Apply the weights to a field: values[i] is the integral over simplex i.
+ * num_values must equal the number of simplices. */
+int mintz_mesh_pullback(const mintz_weights* weights, const double* data,
+                        double* values, size_t num_values);
+
+void mintz_weights_del(mintz_weights* weights);
+
+/* number of simplices and total number of non-zero entries; either may be NULL */
+int mintz_weights_get_sizes(const mintz_weights* weights, size_t* num_simplices,
+                            size_t* num_entries);
+
+/* Read-only arrays owned by "weights", any of which may be NULL. Simplex i has
+ * the entries offsets[i] <= j < offsets[i+1] (offsets has num_simplices+1
+ * values); ids and values have num_entries values; coverage[i] is the fraction
+ * of simplex i inside the mesh. */
+int mintz_weights_get_arrays(const mintz_weights* weights, const size_t** offsets,
+                             const int64_t** ids, const double** values,
+                             const double** coverage);
 
 #ifdef __cplusplus
 }

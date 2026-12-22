@@ -77,11 +77,11 @@ static double integrate(const Grid& g, int k, const std::vector<V>& s, const std
                         double* coverage = nullptr, Layout layout = Layout::Unique) {
     std::vector<double> v;
     for (const V& p : s) v.insert(v.end(), p.begin(), p.end());
-    const auto w = g.mesh.pullback(k, v.data(), layout);
-    double sum = 0;
-    for (std::size_t i = 0; i < w.ids.size(); ++i) sum += w.values[i] * data[w.ids[i]];
-    if (coverage) *coverage = w.coverage;
-    return sum;
+    const auto w = g.mesh.computeWeights(k, 1, v.data(), layout);
+    double result = 0;
+    w.pullback(data.data(), &result);
+    if (coverage) *coverage = w.coverage[0];
+    return result;
 }
 
 // gradient of a potential as edge data: exact DOFs of d(phi)
@@ -272,6 +272,21 @@ int main() {
                                              integrate(g, k, t, local, nullptr, Layout::CellByCell)));
         }
         check("unique and cell-by-cell layouts agree", worst, 1e-12);
+    }
+
+    {   // a collection gives the same numbers as one simplex at a time
+        const Grid g = makeGrid(2, projective, true);
+        const auto edge = gradientData(g, [](V x) { return x[0] * x[1] + x[2]; });
+        const std::vector<V> pts = {projective({0.1, 0.2, 0.3}), projective({0.8, 0.7, 0.2}),
+                                    projective({0.3, 0.9, 0.8}), projective({0.3, 0.9, 0.8})};
+        std::vector<double> v;  // the second segment is degenerate
+        for (const V& q : pts) v.insert(v.end(), q.begin(), q.end());
+        const auto w = g.mesh.computeWeights(1, 2, v.data());
+        double both[2];
+        w.pullback(edge.data(), both);
+        check("collection: first segment",
+              std::abs(both[0] - integrate(g, 1, {pts[0], pts[1]}, edge)), 0);
+        check("collection: degenerate segment", std::abs(both[1]) + w.coverage[1], 0);
     }
 
     double err[3];
