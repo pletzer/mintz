@@ -1,0 +1,34 @@
+cmake_minimum_required(VERSION 3.16)
+project(mintz VERSION 0.1.0 LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
+
+include(GNUInstallDirs)
+
+add_library(mintz SHARED src/Mesh.cpp src/capi.cpp)
+target_include_directories(mintz PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+set_target_properties(mintz PROPERTIES VERSION ${PROJECT_VERSION}
+  SOVERSION ${PROJECT_VERSION_MAJOR} WINDOWS_EXPORT_ALL_SYMBOLS ON)
+
+install(TARGETS mintz
+  LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+  ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+  RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+
+include(CTest)
+if(BUILD_TESTING)
+  add_executable(test_pullback tests/test_pullback.cpp)
+  target_link_libraries(test_pullback mintz)
+  add_test(NAME pullback COMMAND test_pullback)
+
+  add_executable(test_capi tests/test_capi.c)
+  target_link_libraries(test_capi mintz)
+  add_test(NAME capi COMMAND test_capi)
+endif()

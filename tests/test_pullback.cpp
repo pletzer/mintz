@@ -1,0 +1,312 @@
+// Accuracy tests of the pullback.
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdio>
+#include <functional>
+#include <random>
+#include <vector>
+
+#include "mintz/Mesh.hpp"
+
+using V = std::array<double, 3>;
+using mintz::Layout;
+using mintz::Mesh;
+
+static int failures = 0;
+
+static void check(const char* name, double error, double tol) {
+    const bool ok = error <= tol;
+    if (!ok) ++failures;
+    std::printf("%-4s %-52s error %.2e (tol %.1e)\n", ok ? "ok" : "FAIL", name, error, tol);
+}
+
+static V add(V a, V b, double s = 1) { return {a[0] + s * b[0], a[1] + s * b[1], a[2] + s * b[2]}; }
+static double dot(V a, V b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+static V cross(V a, V b) {
+    return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
+}
+
+struct Grid {
+    std::vector<double> xyz;
+    std::vector<std::int64_t> conn;
+    Mesh mesh;
+    V point(std::int64_t i) const { return {xyz[3 * i], xyz[3 * i + 1], xyz[3 * i + 2]}; }
+};
+
+// n^3 cells on the unit cube, nodes moved by "map". If "scramble" is set, cells
+// are rotated so that their reference axes differ from one another.
+static Grid makeGrid(int n, const std::function<V(V)>& map, bool scramble, int faceSub = 4,
+                     int order = 6) {
+    Grid g;
+    for (int k = 0; k <= n; ++k)
+        for (int j = 0; j <= n; ++j)
+            for (int i = 0; i <= n; ++i) {
+                const V p = map({double(i) / n, double(j) / n, double(k) / n});
+                g.xyz.insert(g.xyz.end(), p.begin(), p.end());
+            }
+    auto id = [n](int i, int j, int k) { return std::int64_t(i + (n + 1) * (j + (n + 1) * k)); };
+    // rotations about z and about the body diagonal, in VTK node numbering
+    const int rotz[8] = {1, 2, 3, 0, 5, 6, 7, 4};
+    const int rot3[8] = {0, 3, 7, 4, 1, 2, 6, 5};
+    int count = 0;
+    for (int k = 0; k < n; ++k)
+        for (int j = 0; j < n; ++j)
+            for (int i = 0; i < n; ++i, ++count) {
+                std::array<std::int64_t, 8> c = {
+                    id(i, j, k),     id(i + 1, j, k),     id(i + 1, j + 1, k),     id(i, j + 1, k),
+                    id(i, j, k + 1), id(i + 1, j, k + 1), id(i + 1, j + 1, k + 1), id(i, j + 1, k + 1)};
+                auto apply = [&c](const int (&perm)[8]) {
+                    const auto old = c;
+                    for (int v = 0; v < 8; ++v) c[v] = old[perm[v]];
+                };
+                if (scramble) {
+                    for (int r = 0; r < count % 4; ++r) apply(rotz);
+                    for (int r = 0; r < count % 3; ++r) apply(rot3);
+                }
+                g.conn.insert(g.conn.end(), c.begin(), c.end());
+            }
+    g.mesh.setPoints(g.xyz.size() / 3, g.xyz.data());
+    g.mesh.setConnectivity(g.conn.size() / 8, g.conn.data());
+    g.mesh.setFaceSubdivisions(faceSub);
+    g.mesh.setQuadratureOrder(order);
+    g.mesh.build();
+    return g;
+}
+
+static double integrate(const Grid& g, int k, const std::vector<V>& s, const std::vector<double>& data,
+                        double* coverage = nullptr, Layout layout = Layout::Unique) {
+    std::vector<double> v;
+    for (const V& p : s) v.insert(v.end(), p.begin(), p.end());
+    const auto w = g.mesh.pullback(k, v.data(), layout);
+    double sum = 0;
+    for (std::size_t i = 0; i < w.ids.size(); ++i) sum += w.values[i] * data[w.ids[i]];
+    if (coverage) *coverage = w.coverage;
+    return sum;
+}
+
+// gradient of a potential as edge data: exact DOFs of d(phi)
+static std::vector<double> gradientData(const Grid& g, const std::function<double(V)>& phi) {
+    std::vector<double> d(g.mesh.numberOf(1));
+    for (std::size_t e = 0; e < d.size(); ++e) {
+        std::int64_t v[2];
+        g.mesh.entityVertices(1, e, v);
+        d[e] = phi(g.point(v[1])) - phi(g.point(v[0]));
+    }
+    return d;
+}
+
+// exterior derivative on the mesh: circulation of edge data around each face
+static std::vector<double> curlData(const Grid& g, const std::vector<double>& edge) {
+    std::vector<std::vector<std::int64_t>> ev(g.mesh.numberOf(1), std::vector<std::int64_t>(2));
+    for (std::size_t e = 0; e < ev.size(); ++e) g.mesh.entityVertices(1, e, ev[e].data());
+    std::vector<double> d(g.mesh.numberOf(2), 0.0);
+    for (std::size_t f = 0; f < d.size(); ++f) {
+        std::int64_t v[4];
+        g.mesh.entityVertices(2, f, v);
+        for (int i = 0; i < 4; ++i) {
+            const std::int64_t a = v[i], b = v[(i + 1) % 4];
+            for (std::size_t e = 0; e < ev.size(); ++e) {
+                if (ev[e][0] == a && ev[e][1] == b) d[f] += edge[e];
+                if (ev[e][0] == b && ev[e][1] == a) d[f] -= edge[e];
+            }
+        }
+    }
+    return d;
+}
+
+// divergence of face data: outward flux of each cell (positive volume orientation)
+static std::vector<double> divData(const Grid& g, const std::vector<double>& face) {
+    std::vector<double> d(g.mesh.numberOf(3), 0.0);
+    for (std::size_t c = 0; c < d.size(); ++c) {
+        std::int64_t ids[6];
+        int signs[6];
+        g.mesh.cellDofs(2, c, ids, signs);
+        // local faces have +xi normals: outward is - for faces 0, 2, 4
+        for (int f = 0; f < 6; ++f) d[c] += (f % 2 ? 1 : -1) * signs[f] * face[ids[f]];
+    }
+    return d;
+}
+
+// max errors of the three Stokes theorems on random simplices inside the mesh
+static void stokes(const Grid& g, const std::function<V(V)>& map, double (&err)[3], int trials) {
+    std::mt19937 gen(1234);
+    std::uniform_real_distribution<double> u(-1, 1), inside(0.15, 0.85);
+    std::vector<double> edge(g.mesh.numberOf(1)), face(g.mesh.numberOf(2));
+    for (double& x : edge) x = u(gen);
+    for (double& x : face) x = u(gen);
+    const auto curl = curlData(g, edge);
+    const auto div = divData(g, face);
+    std::vector<double> nodal(g.mesh.numberOf(0));
+    for (double& x : nodal) x = u(gen);
+    std::vector<double> grad(edge.size());
+    for (std::size_t e = 0; e < grad.size(); ++e) {
+        std::int64_t v[2];
+        g.mesh.entityVertices(1, e, v);
+        grad[e] = nodal[v[1]] - nodal[v[0]];
+    }
+    err[0] = err[1] = err[2] = 0;
+    for (int t = 0; t < trials; ++t) {
+        V p[4];
+        for (V& q : p) q = map({inside(gen), inside(gen), inside(gen)});
+        const double line = integrate(g, 1, {p[0], p[1]}, grad);
+        err[0] = std::max(err[0], std::abs(line - integrate(g, 0, {p[1]}, nodal) +
+                                           integrate(g, 0, {p[0]}, nodal)));
+        const double circ = integrate(g, 1, {p[0], p[1]}, edge) + integrate(g, 1, {p[1], p[2]}, edge) +
+                            integrate(g, 1, {p[2], p[0]}, edge);
+        err[1] = std::max(err[1], std::abs(circ - integrate(g, 2, {p[0], p[1], p[2]}, curl)));
+        const double flux = integrate(g, 2, {p[1], p[2], p[3]}, face) -
+                            integrate(g, 2, {p[0], p[2], p[3]}, face) +
+                            integrate(g, 2, {p[0], p[1], p[3]}, face) -
+                            integrate(g, 2, {p[0], p[1], p[2]}, face);
+        err[2] = std::max(err[2], std::abs(flux - integrate(g, 3, {p[0], p[1], p[2], p[3]}, div)));
+    }
+}
+
+int main() {
+    const auto identity = [](V p) { return p; };
+    const auto affine = [](V p) {
+        return V{2 * p[0] + 0.3 * p[1], p[1] + 0.2 * p[2], 1.5 * p[2] + 0.1 * p[0]};
+    };
+    // projective: non parallelepiped cells with planar faces
+    const auto projective = [](V p) {
+        const double w = 1 + 0.2 * p[0] + 0.1 * p[1] + 0.15 * p[2];
+        return V{p[0] / w, p[1] / w, p[2] / w};
+    };
+    // non planar faces
+    const auto warped = [](V p) {
+        const double s = 0.15 * std::sin(3 * p[0]) * std::sin(3 * p[1]) * std::sin(3 * p[2]);
+        return V{p[0] + s, p[1] - s + 0.1 * p[0] * p[2], p[2] + 0.5 * s};
+    };
+
+    {   // constant forms are reproduced on affine cells
+        const Grid g = makeGrid(3, affine, true);
+        const V c{0.7, -1.3, 0.4};
+        const auto edge = gradientData(g, [&](V x) { return dot(c, x); });
+        std::vector<double> face(g.mesh.numberOf(2)), cell(g.mesh.numberOf(3));
+        for (std::size_t f = 0; f < face.size(); ++f) {
+            std::int64_t v[4];
+            g.mesh.entityVertices(2, f, v);
+            const V d1 = add(g.point(v[2]), g.point(v[0]), -1);
+            const V d2 = add(g.point(v[3]), g.point(v[1]), -1);
+            face[f] = 0.5 * dot(c, cross(d1, d2));
+        }
+        const double det = 2 * (1 * 1.5) + 0.3 * (0.2 * 0.1);
+        for (double& x : cell) x = det / 27;
+        const V p[4] = {affine({0.1, 0.2, 0.15}), affine({0.9, 0.35, 0.3}),
+                        affine({0.3, 0.85, 0.4}), affine({0.5, 0.45, 0.95})};
+        const V a = add(p[1], p[0], -1), b = add(p[2], p[0], -1), d = add(p[3], p[0], -1);
+        check("constant 1-form", std::abs(integrate(g, 1, {p[0], p[1]}, edge) - dot(c, a)), 1e-12);
+        check("constant 2-form",
+              std::abs(integrate(g, 2, {p[0], p[1], p[2]}, face) - 0.5 * dot(c, cross(a, b))), 1e-12);
+        double cov = 0;
+        const double vol = integrate(g, 3, {p[0], p[1], p[2], p[3]}, cell, &cov);
+        check("constant 3-form", std::abs(vol - dot(a, cross(b, d)) / 6), 1e-12);
+        check("coverage of an interior tetrahedron", std::abs(cov - 1), 1e-12);
+    }
+
+    {   // simplices lying on faces, edges and the domain boundary: counted once
+        const Grid g = makeGrid(2, identity, true);
+        const auto edge = gradientData(g, [](V x) { return x[0] + 2 * x[1] + 3 * x[2]; });
+        double cov = 0, worstValue = 0, worstCov = 0;
+        const std::vector<std::vector<V>> lines = {
+            {{0, 0.5, 0.5}, {1, 0.5, 0.5}},       // shared by four cells
+            {{0, 0, 0}, {1, 0, 0}},               // domain edge
+            {{0, 0.5, 0}, {1, 0.5, 0}},           // boundary face, between two cells
+            {{0.5, 0.5, 0}, {0.5, 0.5, 1}},       // interior grid line
+            {{0, 0, 0}, {1, 1, 1}},               // through the grid's centre
+            {{0.25, 0, 0.5}, {0.25, 1, 0.5}}};    // in an interior face
+        for (const auto& l : lines) {
+            const double exact = (l[1][0] - l[0][0]) + 2 * (l[1][1] - l[0][1]) + 3 * (l[1][2] - l[0][2]);
+            worstValue = std::max(worstValue, std::abs(integrate(g, 1, l, edge, &cov) - exact));
+            worstCov = std::max(worstCov, std::abs(cov - 1));
+        }
+        check("lines on faces and edges: value", worstValue, 1e-12);
+        check("lines on faces and edges: coverage", worstCov, 1e-12);
+
+        std::vector<double> nodal(g.mesh.numberOf(0), 1.0);
+        worstValue = 0;
+        for (const V p : {V{0, 0, 0}, V{1, 1, 1}, V{0.5, 0.5, 0.5}, V{0.5, 0, 0.5}, V{0.5, 0.5, 0}})
+            worstValue = std::max(worstValue, std::abs(integrate(g, 0, {p}, nodal) - 1));
+        check("points on corners, edges and faces", worstValue, 1e-12);
+
+        for (double z : {0.0, 0.5, 1.0}) {
+            std::vector<double> face(g.mesh.numberOf(2), 0.0);
+            for (std::size_t f = 0; f < face.size(); ++f) {
+                std::int64_t v[4];
+                g.mesh.entityVertices(2, f, v);
+                const V d1 = add(g.point(v[2]), g.point(v[0]), -1);
+                const V d2 = add(g.point(v[3]), g.point(v[1]), -1);
+                face[f] = 0.5 * cross(d1, d2)[2];  // the 2-form dx^dy
+            }
+            const double flux = integrate(g, 2, {{0, 0, z}, {1, 0, z}, {0, 1, z}}, face, &cov);
+            check("triangle in a face plane: value", std::abs(flux - 0.5), 1e-12);
+            check("triangle in a face plane: coverage", std::abs(cov - 1), 1e-12);
+        }
+
+        integrate(g, 1, {{-0.5, 0.3, 0.3}, {0.5, 0.3, 0.3}}, edge, &cov);
+        check("half outside line: coverage", std::abs(cov - 0.5), 1e-12);
+        integrate(g, 0, {{2, 2, 2}}, nodal, &cov);
+        check("outside point: coverage", cov, 0);
+    }
+
+    {   // the two layouts agree
+        const Grid g = makeGrid(2, projective, true);
+        std::mt19937 gen(7);
+        std::uniform_real_distribution<double> u(-1, 1);
+        const std::vector<V> s = {projective({0.1, 0.2, 0.3}), projective({0.8, 0.7, 0.2}),
+                                  projective({0.3, 0.9, 0.8}), projective({0.6, 0.1, 0.9})};
+        double worst = 0;
+        for (int k = 0; k < 4; ++k) {
+            std::vector<double> unique(g.mesh.numberOfDofs(k, Layout::Unique));
+            for (double& x : unique) x = u(gen);
+            std::vector<double> local(g.mesh.numberOfDofs(k, Layout::CellByCell));
+            const int n = Mesh::dofsPerCell(k);
+            for (std::int64_t c = 0; c < g.mesh.numberOf(3); ++c) {
+                std::int64_t ids[12];
+                int signs[12];
+                g.mesh.cellDofs(k, c, ids, signs);
+                for (int i = 0; i < n; ++i) local[c * n + i] = signs[i] * unique[ids[i]];
+            }
+            const std::vector<V> t(s.begin(), s.begin() + k + 1);
+            worst = std::max(worst, std::abs(integrate(g, k, t, unique) -
+                                             integrate(g, k, t, local, nullptr, Layout::CellByCell)));
+        }
+        check("unique and cell-by-cell layouts agree", worst, 1e-12);
+    }
+
+    double err[3];
+    {
+        const Grid g = makeGrid(3, affine, true);
+        stokes(g, affine, err, 20);
+        check("Stokes 0-1, affine", err[0], 1e-11);
+        check("Stokes 1-2, affine", err[1], 1e-11);
+        check("Stokes 2-3, affine", err[2], 1e-11);
+    }
+    {
+        const Grid g = makeGrid(3, projective, true, 4, 8);
+        stokes(g, projective, err, 10);
+        check("Stokes 0-1, planar faces", err[0], 1e-9);
+        check("Stokes 1-2, planar faces", err[1], 1e-9);
+        check("Stokes 2-3, planar faces", err[2], 1e-9);
+    }
+    {
+        std::printf("warped mesh, Stokes error vs face subdivisions:\n");
+        double first[3] = {}, last[3] = {};
+        for (int sub : {1, 2, 4, 8}) {
+            const Grid g = makeGrid(2, warped, true, sub, 5);
+            stokes(g, warped, err, 6);
+            std::printf("     n=%d  0-1 %.2e  1-2 %.2e  2-3 %.2e\n", sub, err[0], err[1], err[2]);
+            for (int i = 0; i < 3; ++i) {
+                if (sub == 1) first[i] = err[i];
+                last[i] = err[i];
+            }
+        }
+        check("warped: 0-1 converges", last[0] / first[0], 0.25);
+        check("warped: 1-2 converges", last[1] / first[1], 0.25);
+        check("warped: 2-3 converges", last[2] / first[2], 0.25);
+    }
+
+    std::printf("%d failure(s)\n", failures);
+    return failures ? 1 : 0;
+}

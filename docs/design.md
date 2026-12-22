@@ -1,0 +1,96 @@
+# mintz design
+
+## What is computed
+
+Given a k-form known by its degrees of freedom (DOFs) on an unstructured
+hexahedral mesh, and a k-dimensional simplex (point, segment, triangle,
+tetrahedron), mintz returns the integral of the interpolated form over the
+simplex as sparse weights: `value = sum_i weight[i] * data[id[i]]`.
+
+The simplex is straight in the coordinate system the mesh points are given in.
+Any coordinate system can be used; periodicity and folding are not handled.
+Integrals of forms need no metric.
+
+## Cells
+
+VTK_HEXAHEDRON node order. Each cell is the trilinear image of the reference
+cube [0,1]^3, node 0 at (0,0,0), node 1 at (1,0,0), node 3 at (0,1,0), node 4
+at (0,0,1). The mesh must be conforming (no hanging nodes), with non-collapsed,
+non-inverted cells. Poles and degenerate hexahedra are out of scope for now.
+
+## Degrees of freedom (lowest order Whitney)
+
+| k | DOF is                        | per cell |
+|---|-------------------------------|----------|
+| 0 | value at a vertex             | 8        |
+| 1 | line integral along an edge   | 12       |
+| 2 | flux through a face           | 6        |
+| 3 | integral over a cell          | 1        |
+
+### Local (cell) conventions
+
+Edges use the vtkHexahedron numbering. Each is oriented along the increasing
+reference coordinate:
+
+    (0,1) (1,2) (3,2) (0,3) (4,5) (5,6) (7,6) (4,7) (0,4) (1,5) (3,7) (2,6)
+
+Faces use the vtkHexahedron numbering: x-, x+, y-, y+, z-, z+. The positive
+normal is +xi, +eta or +zeta (NOT outward).
+
+### Unique (mesh) conventions
+
+* Edge: oriented from the lower to the higher vertex id.
+* Face: the vertex cycle starts at the lowest vertex id and proceeds to the
+  smaller of its two neighbours; the normal follows the right hand rule.
+* Cell (3-form): positive volume in the coordinate system.
+
+Edges and faces are numbered in order of first appearance when looping over
+cells and local indices.
+
+### Two data layouts
+
+* `UNIQUE`: one value per mesh edge/face, in the unique orientation.
+* `CELL_BY_CELL`: `data[cell * n + local]`, n = 8, 12, 6, 1, in the local
+  orientation. Shared DOFs are duplicated, as in mint. No global edge or face
+  numbering is needed by the caller. (For 3-forms the value has the positive
+  volume orientation.)
+
+## Geometry
+
+Each face is replaced by a fan of triangles around its centre (4 triangles for a
+planar face; 4 n^2 for a non-planar face, n = `face_subdivisions`). A cell is the
+union of the tetrahedra joining its centre to those triangles. Neighbouring
+cells share the face triangles, so there are no gaps or overlaps.
+This assumes each cell is star shaped with respect to its centre, which is not
+checked.
+
+The target simplex is clipped against every candidate tetrahedron (found with a
+bounding volume hierarchy). Each piece is integrated by Gauss quadrature, with
+the point mapped back to reference coordinates by Newton's method.
+
+A piece lying exactly in a face shared by two tetrahedra is assigned to one of
+them by symbolic perturbation (the simplex is imagined shifted by an
+infinitesimal generic vector). Faces on the domain boundary are inclusive.
+Nothing is counted twice.
+
+The library also returns the *coverage*, the fraction of the simplex's measure
+lying inside the mesh.
+
+## Accuracy
+
+* Planar faces: the clipping is exact. The only error is quadrature, which is
+  exact for parallelepiped cells and converges quickly with `quadrature_order`
+  otherwise.
+* Non-planar faces: there is also a geometric error which decreases as
+  `face_subdivisions` increases. It limits how well Stokes' theorem holds.
+
+* One absolute tolerance (1e-11 of the diagonal of the mesh's bounding box) is
+  used to decide what lies in a face. Coordinates whose units differ by many
+  orders of magnitude should be rescaled.
+
+## Later
+
+* MPI: partition cells; DOF ids become global ids; a pullback is the sum of the
+  local contributions, with ghost cells needed for the tie-breaking rule.
+* Higher order elements.
+* Python bindings on top of the C API.
