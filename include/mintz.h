@@ -53,6 +53,8 @@ int mintz_mesh_get_entity_vertices(const mintz_mesh* mesh, int degree, int64_t i
 
 /* Compute the weights of the integrals of the interpolated k-form over
  * num_simplices k-simplices; vertices holds num_simplices*(degree+1)*3 values.
+ * A singular simplex (e.g. three aligned points for a triangle) gets no
+ * weights, hence a zero pullback, and zero coverage.
  * Free the result with mintz_weights_del. */
 int mintz_mesh_compute_weights(const mintz_mesh* mesh, int degree, int layout,
                                size_t num_simplices, const double* vertices,

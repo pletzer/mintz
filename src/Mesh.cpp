@@ -31,6 +31,25 @@ Plane makePlane(std::array<Vec3, 3> t, const Vec3& inner, bool inclusive) {
     return {n, t[0], inclusive};
 }
 
+// is the smallest height of the simplex within the tolerance, e.g. three aligned
+// points for a triangle?
+bool isSingular(const Simplex& s, double tol) {
+    if (s.dim == 0) return false;
+    Vec3 e[3] = {{0, 0, 0}, {0, 0, 0}, {0, 0, 0}};
+    for (int i = 0; i < s.dim; ++i) e[i] = s.v[i + 1] - s.v[0];
+    double length = 0;  // longest edge
+    for (int i = 0; i <= s.dim; ++i)
+        for (int j = 0; j < i; ++j) length = std::max(length, norm(s.v[i] - s.v[j]));
+    // guard against rounding when the simplex is much larger than the tolerance
+    const double eps = std::max(tol, 1e-12 * length);
+    if (s.dim == 1) return length <= eps;
+    if (s.dim == 2) return norm(cross(e[0], e[1])) <= eps * length;
+    const double area = std::max({norm(cross(e[0], e[1])), norm(cross(e[1], e[2])),
+                                  norm(cross(e[2], e[0])), norm(cross(e[1] - e[0], e[2] - e[0]))});
+    if (area <= eps * length) return true;  // aligned points
+    return std::abs(dot(e[0], cross(e[1], e[2]))) <= eps * area;
+}
+
 // the 8 symmetries of a quadrilateral put into the canonical order
 void canonicalFace(const std::int64_t (&cycle)[4], std::int64_t (&out)[4], int& sign) {
     int i0 = 0;
@@ -344,7 +363,7 @@ void Mesh::addSimplex(int degree, const double* vertices, Layout layout, Weights
         return std::abs(dot(n, s.v[3] - s.v[0]));
     };
     const double total = measure(target);
-    if (!(total > 0)) {  // degenerate simplex: the integral is zero
+    if (isSingular(target, m.tol)) {  // no weights: the integral is zero
         result.offsets.push_back(result.ids.size());
         result.coverage.push_back(0);
         return;

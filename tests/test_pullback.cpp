@@ -289,6 +289,31 @@ int main() {
         check("collection: degenerate segment", std::abs(both[1]) + w.coverage[1], 0);
     }
 
+    {   // singular simplices have no weights, thin but regular ones do
+        const Grid g = makeGrid(2, identity, true);
+        auto entries = [&g](int k, const std::vector<V>& s) {
+            std::vector<double> v;
+            for (const V& p : s) v.insert(v.end(), p.begin(), p.end());
+            return double(g.mesh.computeWeights(k, 1, v.data()).ids.size());
+        };
+        // points on a line or in a plane, up to rounding
+        const V a{0.1, 0.2, 0.3}, u{0.7, 0.3, 0.1}, w{0.1, 0.6, 0.5};
+        auto at = [&](double s, double t) {
+            return V{a[0] + s * u[0] + t * w[0], a[1] + s * u[1] + t * w[1],
+                     a[2] + s * u[2] + t * w[2]};
+        };
+        check("singular segment", entries(1, {a, {0.1 + 1e-17, 0.2, 0.3}}), 0);
+        check("singular triangle: aligned points", entries(2, {a, at(1.0 / 3, 0), at(1, 0)}), 0);
+        check("singular triangle: repeated point", entries(2, {a, at(1, 0), at(1, 0)}), 0);
+        check("singular tetrahedron: coplanar points",
+              entries(3, {a, at(1, 0), at(0, 1), at(1.0 / 3, 1.0 / 7)}), 0);
+        check("singular tetrahedron: aligned points",
+              entries(3, {a, at(0.3, 0), at(0.7, 0), at(1, 0)}), 0);
+        check("thin triangle is kept", entries(2, {a, at(1, 0), at(0.5, 1e-6)}) > 0 ? 0 : 1, 0);
+        check("small triangle is kept",
+              entries(2, {a, at(1e-6, 0), at(0, 1e-6)}) > 0 ? 0 : 1, 0);
+    }
+
     double err[3];
     {
         const Grid g = makeGrid(3, affine, true);

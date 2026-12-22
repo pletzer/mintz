@@ -78,6 +78,10 @@ them by symbolic perturbation (the simplex is imagined shifted by an
 infinitesimal generic vector). Faces on the domain boundary are inclusive.
 Nothing is counted twice.
 
+A singular simplex (smallest height within the tolerance, e.g. coincident,
+aligned or coplanar points) gets no weights, so its pullback is zero. Its
+coverage is also reported as zero.
+
 The library also returns the *coverage*, the fraction of the simplex's measure
 lying inside the mesh.
 
