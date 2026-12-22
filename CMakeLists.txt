@@ -33,4 +33,8 @@ if(BUILD_TESTING)
   add_executable(test_capi tests/test_capi.c)
   target_link_libraries(test_capi mintz)
   add_test(NAME capi COMMAND test_capi)
+
+  add_executable(test_simple_pullback tests/test_simple_pullback.c)
+  target_link_libraries(test_simple_pullback mintz)
+  add_test(NAME simple_pullback COMMAND test_simple_pullback)
 endif()
