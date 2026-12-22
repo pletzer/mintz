@@ -8,10 +8,15 @@
 #include <vector>
 
 #include "mintz/Mesh.hpp"
+#include "vec3.hpp"
 
-using V = std::array<double, 3>;
+// Vec3 is a std::array, so argument dependent lookup does not find these
+using mintz::cross;
+using mintz::dot;
+using mintz::operator-;
 using mintz::Layout;
 using mintz::Mesh;
+using V = mintz::Vec3;
 
 static int failures = 0;
 
@@ -19,12 +24,6 @@ static void check(const char* name, double error, double tol) {
     const bool ok = error <= tol;
     if (!ok) ++failures;
     std::printf("%-4s %-52s error %.2e (tol %.1e)\n", ok ? "ok" : "FAIL", name, error, tol);
-}
-
-static V add(V a, V b, double s = 1) { return {a[0] + s * b[0], a[1] + s * b[1], a[2] + s * b[2]}; }
-static double dot(V a, V b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
-static V cross(V a, V b) {
-    return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
 }
 
 struct Grid {
@@ -187,15 +186,15 @@ int main() {
         for (std::size_t f = 0; f < face.size(); ++f) {
             std::int64_t v[4];
             g.mesh.entityVertices(2, f, v);
-            const V d1 = add(g.point(v[2]), g.point(v[0]), -1);
-            const V d2 = add(g.point(v[3]), g.point(v[1]), -1);
+            const V d1 = g.point(v[2]) - g.point(v[0]);
+            const V d2 = g.point(v[3]) - g.point(v[1]);
             face[f] = 0.5 * dot(c, cross(d1, d2));
         }
         const double det = 2 * (1 * 1.5) + 0.3 * (0.2 * 0.1);
         for (double& x : cell) x = det / 27;
         const V p[4] = {affine({0.1, 0.2, 0.15}), affine({0.9, 0.35, 0.3}),
                         affine({0.3, 0.85, 0.4}), affine({0.5, 0.45, 0.95})};
-        const V a = add(p[1], p[0], -1), b = add(p[2], p[0], -1), d = add(p[3], p[0], -1);
+        const V a = p[1] - p[0], b = p[2] - p[0], d = p[3] - p[0];
         check("constant 1-form", std::abs(integrate(g, 1, {p[0], p[1]}, edge) - dot(c, a)), 1e-12);
         check("constant 2-form",
               std::abs(integrate(g, 2, {p[0], p[1], p[2]}, face) - 0.5 * dot(c, cross(a, b))), 1e-12);
@@ -235,8 +234,8 @@ int main() {
             for (std::size_t f = 0; f < face.size(); ++f) {
                 std::int64_t v[4];
                 g.mesh.entityVertices(2, f, v);
-                const V d1 = add(g.point(v[2]), g.point(v[0]), -1);
-                const V d2 = add(g.point(v[3]), g.point(v[1]), -1);
+                const V d1 = g.point(v[2]) - g.point(v[0]);
+                const V d2 = g.point(v[3]) - g.point(v[1]);
                 face[f] = 0.5 * cross(d1, d2)[2];  // the 2-form dx^dy
             }
             const double flux = integrate(g, 2, {{0, 0, z}, {1, 0, z}, {0, 1, z}}, face, &cov);

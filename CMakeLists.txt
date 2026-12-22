@@ -26,6 +26,8 @@ include(CTest)
 if(BUILD_TESTING)
   add_executable(test_pullback tests/test_pullback.cpp)
   target_link_libraries(test_pullback mintz)
+  # internal vector helpers
+  target_include_directories(test_pullback PRIVATE src)
   add_test(NAME pullback COMMAND test_pullback)
 
   add_executable(test_capi tests/test_capi.c)
