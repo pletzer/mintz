@@ -314,6 +314,50 @@ int main() {
               entries(2, {a, at(1e-6, 0), at(0, 1e-6)}) > 0 ? 0 : 1, 0);
     }
 
+    {   // orientation: an odd permutation of the vertices flips the sign
+        for (const bool planarAffine : {true, false}) {
+            const std::function<V(V)> map =
+                planarAffine ? std::function<V(V)>(affine) : std::function<V(V)>(projective);
+            const Grid g = makeGrid(3, map, true, 4, 8);
+            std::mt19937 gen(99);
+            std::uniform_real_distribution<double> u(-1, 1);
+            const std::vector<V> pts = {map({0.1, 0.2, 0.3}), map({0.8, 0.3, 0.2}),
+                                        map({0.3, 0.9, 0.4}), map({0.4, 0.5, 0.9})};
+            double worst = 0, smallest = 1e300;
+            for (int k = 1; k <= 3; ++k) {
+                std::vector<double> data(g.mesh.numberOf(k));
+                for (double& x : data) x = u(gen);
+                std::vector<int> perm(k + 1);
+                for (int i = 0; i <= k; ++i) perm[i] = i;
+                const double ref =
+                    integrate(g, k, std::vector<V>(pts.begin(), pts.begin() + k + 1), data);
+                smallest = std::min(smallest, std::abs(ref));
+                do {
+                    int inversions = 0;
+                    for (int i = 0; i <= k; ++i)
+                        for (int j = i + 1; j <= k; ++j) inversions += perm[i] > perm[j];
+                    std::vector<V> s;
+                    for (int i : perm) s.push_back(pts[i]);
+                    const double sign = inversions % 2 ? -1 : 1;
+                    worst = std::max(worst, std::abs(integrate(g, k, s, data) - sign * ref));
+                } while (std::next_permutation(perm.begin(), perm.end()));
+            }
+            check(planarAffine ? "orientation, affine" : "orientation, planar faces", worst,
+                  planarAffine ? 1e-12 : 1e-9);
+            check("orientation: reference values are not zero", smallest > 1e-3 ? 0 : 1, 0);
+        }
+
+        // a triangle lying in a mesh face
+        const Grid g = makeGrid(2, identity, true);
+        std::vector<double> face(g.mesh.numberOf(2));
+        for (std::size_t f = 0; f < face.size(); ++f) face[f] = 0.1 * (f + 1);
+        const V a{0.1, 0.1, 0.5}, b{0.9, 0.2, 0.5}, c{0.2, 0.8, 0.5};
+        const double flux = integrate(g, 2, {a, b, c}, face);
+        check("orientation, triangle in a face",
+              std::abs(flux + integrate(g, 2, {b, a, c}, face)), 1e-12);
+        check("orientation: face flux is not zero", std::abs(flux) > 1e-3 ? 0 : 1, 0);
+    }
+
     double err[3];
     {
         const Grid g = makeGrid(3, affine, true);
