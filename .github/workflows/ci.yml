@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux, GCC
+            os: ubuntu-latest
+            options: ""
+          - name: Linux, Clang
+            os: ubuntu-latest
+            options: -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
+          - name: macOS
+            os: macos-latest
+            options: ""
+          - name: Linux, without zlib
+            os: ubuntu-latest
+            options: -DCMAKE_DISABLE_FIND_PACKAGE_ZLIB=ON
+          # on Linux, AddressSanitizer also reports memory leaks
+          - name: Linux, address and undefined behaviour sanitizers
+            os: ubuntu-latest
+            options: >-
+              -DCMAKE_BUILD_TYPE=RelWithDebInfo
+              -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all"
+              -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all"
+              -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
+              -DCMAKE_SHARED_LINKER_FLAGS="-fsanitize=address,undefined"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build ${{ matrix.options }}
+      - name: Build
+        run: cmake --build build --parallel 4
+      - name: Test
+        run: ctest --test-dir build --output-on-failure --parallel 4

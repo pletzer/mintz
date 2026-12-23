@@ -50,6 +50,19 @@ void require(bool ok) {
     if (!ok) throw std::invalid_argument("mintz: null pointer argument");
 }
 
+template <class T>
+int pullback(const mintz_weights* weights, const T* data, T* values, size_t num_values) {
+    return guard([&] {
+        require(weights);
+        const mintz::Weights& w = weights->weights;
+        if (num_values != w.numberOfSimplices())
+            throw std::invalid_argument("mintz: num_values must equal the number of simplices");
+        require((data || w.ids.empty()) && (values || num_values == 0));
+        w.pullback(data, values);
+        return MINTZ_SUCCESS;
+    });
+}
+
 } // namespace
 
 extern "C" {
@@ -182,15 +195,12 @@ int mintz_mesh_compute_weights(const mintz_mesh* mesh, int degree, int layout,
 
 int mintz_mesh_pullback(const mintz_weights* weights, const double* data, double* values,
                         size_t num_values) {
-    return guard([&] {
-        require(weights);
-        const mintz::Weights& w = weights->weights;
-        if (num_values != w.numberOfSimplices())
-            throw std::invalid_argument("mintz: num_values must equal the number of simplices");
-        require((data || w.ids.empty()) && (values || num_values == 0));
-        w.pullback(data, values);
-        return MINTZ_SUCCESS;
-    });
+    return pullback(weights, data, values, num_values);
+}
+
+int mintz_mesh_pullback_float(const mintz_weights* weights, const float* data, float* values,
+                              size_t num_values) {
+    return pullback(weights, data, values, num_values);
 }
 
 void mintz_weights_del(mintz_weights* weights) { delete weights; }

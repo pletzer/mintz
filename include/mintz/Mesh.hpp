@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 namespace mintz {
@@ -20,13 +21,17 @@ struct Weights {
     std::vector<double> coverage;  // fraction of each simplex inside the mesh
 
     std::size_t numberOfSimplices() const { return coverage.size(); }
-    // apply to a field; "result" receives one number per simplex
-    void pullback(const double* data, double* result) const {
+    // apply to a field of type float or double; "result" receives one number per
+    // simplex, of the same type. The sums are accumulated in double precision.
+    template <class T>
+    void pullback(const T* data, T* result) const {
+        static_assert(std::is_same_v<T, float> || std::is_same_v<T, double>,
+                      "the field must be float or double");
         for (std::size_t i = 0; i < coverage.size(); ++i) {
             double sum = 0;
             for (std::size_t j = offsets[i]; j < offsets[i + 1]; ++j)
                 sum += values[j] * data[ids[j]];
-            result[i] = sum;
+            result[i] = static_cast<T>(sum);
         }
     }
 };

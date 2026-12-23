@@ -20,6 +20,7 @@ int main(void) {
     /* two segments: one inside, one half outside */
     const double lines[] = {0.1, 0.2, 0.3, 0.9, 0.7, 0.4, -0.5, 0.5, 0.5, 0.5, 0.5, 0.5};
     double data[12], values[2];
+    float float_data[12], float_values[2];
     int64_t ids[12], n, v[2];
     int signs[12], i;
     size_t num_simplices, num_entries;
@@ -56,6 +57,13 @@ int main(void) {
     CHECK(mintz_mesh_pullback(w, data, values, 1) == MINTZ_ERROR_ARGUMENT);
     CHECK(mintz_mesh_pullback(w, data, values, 2) == MINTZ_SUCCESS);
     CHECK(fabs(values[0] - 0.8) < 1e-12 && fabs(values[1] - 0.5) < 1e-12);
+
+    /* the same field in single precision */
+    for (i = 0; i < 12; ++i) float_data[i] = (float)data[i];
+    CHECK(mintz_mesh_pullback_float(w, float_data, float_values, 1) == MINTZ_ERROR_ARGUMENT);
+    CHECK(mintz_mesh_pullback_float(w, NULL, float_values, 2) == MINTZ_ERROR_ARGUMENT);
+    CHECK(mintz_mesh_pullback_float(w, float_data, float_values, 2) == MINTZ_SUCCESS);
+    CHECK(fabs(float_values[0] - 0.8) < 1e-6 && fabs(float_values[1] - 0.5) < 1e-6);
     mintz_weights_del(w);
 
     CHECK(mintz_mesh_compute_weights(mesh, 4, MINTZ_LAYOUT_UNIQUE, 1, lines, &w) ==

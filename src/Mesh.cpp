@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <limits>
 #include <map>
 #include <stdexcept>
 #include <string>
@@ -81,7 +82,9 @@ struct Mesh::Impl {
     std::vector<std::int64_t> cellEdge, cellFace;
     std::vector<int> cellEdgeSign, cellFaceSign, cellSign;
     Bvh bvh;
-    double tol = 0;
+    double tol = 0;      // faces flatter than this are planar, simplices thinner are singular
+    double snapTol = 0;  // vertices this close to a tetrahedron face are moved onto it
+    double clipTol = 0;  // rounding level used when clipping
     Quadrature quad[4];
 
     std::int64_t numCells() const { return static_cast<std::int64_t>(conn.size() / 8); }
@@ -93,6 +96,7 @@ struct Mesh::Impl {
     }
     void triangulate(Face& f) const;
     Vec3 invert(const Vec3 (&nodes)[8], const Vec3& x) const;
+    Vec3 snap(const Vec3& x) const;
     Vec3 inwardShift(const Simplex& target, const Box& box,
                      const std::vector<std::int64_t>& cells) const;
     void integrate(std::int64_t cell, const Vec3 (&nodes)[8], const Simplex& s,
@@ -135,6 +139,70 @@ Vec3 Mesh::Impl::invert(const Vec3 (&nodes)[8], const Vec3& x) const {
         if (norm(step) < 1e-14) break;
     }
     return xi;
+}
+
+// Move x onto all the tetrahedron faces which are within snapTol of it, so that
+// all of them agree that it lies on them (and on their common edges and
+// corners). Without this, planes through the same edge can disagree about a
+// vertex close to it. The result depends on x and the mesh only, hence the same
+// vertex is moved identically in every simplex.
+Vec3 Mesh::Impl::snap(const Vec3& x) const {
+    Box box;
+    box.add(x);
+    std::vector<std::int64_t> cells;
+    bvh.query(box, snapTol, [&](std::int64_t c) { cells.push_back(c); });
+    std::sort(cells.begin(), cells.end());
+
+    std::vector<std::pair<double, Vec3>> near;  // signed distance, normal
+    for (std::int64_t c : cells) {
+        Vec3 centre{0, 0, 0};
+        for (int i = 0; i < 8; ++i) centre = centre + 0.125 * points[conn[8 * c + i]];
+        for (int f = 0; f < 6; ++f) {
+            for (const auto& tri : faces[cellFace[6 * c + f]].tris) {
+                Box tb;
+                tb.add(centre);
+                for (const Vec3& p : tri) tb.add(p);
+                if (!tb.overlaps(box, snapTol)) continue;
+                const Vec3 inner = 0.25 * (centre + tri[0] + tri[1] + tri[2]);
+                const std::array<Vec3, 3> sides[4] = {{tri[0], tri[1], tri[2]},
+                                                      {centre, tri[0], tri[1]},
+                                                      {centre, tri[1], tri[2]},
+                                                      {centre, tri[2], tri[0]}};
+                for (const auto& side : sides) {
+                    const Plane plane = makePlane(side, inner);
+                    const double distance = dot(plane.n, x - plane.p);
+                    if (std::abs(distance) <= snapTol) near.push_back({distance, plane.n});
+                }
+            }
+        }
+    }
+    std::stable_sort(near.begin(), near.end(), [](const auto& a, const auto& b) {
+        return std::abs(a.first) < std::abs(b.first);
+    });
+
+    // smallest displacement satisfying up to three independent planes
+    // (Gram-Schmidt on the constraints n.delta = -distance)
+    Vec3 q[3];
+    double c[3];
+    int m = 0;
+    for (const auto& [distance, normal] : near) {
+        if (m == 3) break;
+        Vec3 r = normal;
+        double rhs = -distance;
+        for (int j = 0; j < m; ++j) {
+            const double a = dot(r, q[j]);
+            r = r - a * q[j];
+            rhs -= a * c[j];
+        }
+        const double len = norm(r);
+        if (len < 1e-6) continue;  // (nearly) a combination of the previous ones
+        q[m] = (1.0 / len) * r;
+        c[m] = rhs / len;
+        ++m;
+    }
+    Vec3 delta{0, 0, 0};
+    for (int j = 0; j < m; ++j) delta = delta + c[j] * q[j];
+    return norm(delta) <= 10 * snapTol ? x + delta : x;
 }
 
 // The sum of the distinct inward normals of the boundary triangles in whose
@@ -274,7 +342,15 @@ void Mesh::build() {
 
     Box all;
     for (const Vec3& p : m.points) all.add(p);
-    m.tol = m.points.empty() ? 0 : 1e-11 * norm(all.hi - all.lo);
+    const double diagonal = m.points.empty() ? 0 : norm(all.hi - all.lo);
+    double largest = 0;  // largest coordinate, which sets the rounding error
+    for (const Vec3& p : m.points)
+        for (double x : p) largest = std::max(largest, std::abs(x));
+    m.tol = 1e-11 * diagonal;
+    m.clipTol = std::max(1e-14 * diagonal, 8 * std::numeric_limits<double>::epsilon() * largest);
+    m.snapTol = std::max(1e-9 * diagonal, 100 * m.clipTol);
+    // faces which are flat up to rounding must not be subdivided
+    m.tol = std::max(m.tol, 4 * m.clipTol);
 
     m.edges.clear();
     m.faces.clear();
@@ -405,7 +481,7 @@ void Mesh::addSimplex(int degree, const double* vertices, Layout layout, Weights
     Simplex target{degree, {}};
     Box box;
     for (int i = 0; i <= degree; ++i) {
-        target.v[i] = {vertices[3 * i], vertices[3 * i + 1], vertices[3 * i + 2]};
+        target.v[i] = m.snap({vertices[3 * i], vertices[3 * i + 1], vertices[3 * i + 2]});
         box.add(target.v[i]);
     }
     // measure (up to the factor 1/k!)
@@ -458,7 +534,7 @@ void Mesh::addSimplex(int degree, const double* vertices, Layout layout, Weights
                 pieces.assign(1, target);
                 for (const Plane& plane : planes) {
                     next.clear();
-                    for (const Simplex& s : pieces) clip(s, plane, m.tol, shift, next);
+                    for (const Simplex& s : pieces) clip(s, plane, m.clipTol, shift, next);
                     pieces.swap(next);
                     if (pieces.empty()) break;
                 }

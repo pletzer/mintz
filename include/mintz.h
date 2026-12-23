@@ -72,6 +72,9 @@ int mintz_mesh_compute_weights(const mintz_mesh* mesh, int degree, int layout,
  * num_values must equal the number of simplices. */
 int mintz_mesh_pullback(const mintz_weights* weights, const double* data,
                         double* values, size_t num_values);
+/* the same for a field in single precision; sums are accumulated in double */
+int mintz_mesh_pullback_float(const mintz_weights* weights, const float* data,
+                              float* values, size_t num_values);
 
 void mintz_weights_del(mintz_weights* weights);
 

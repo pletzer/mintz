@@ -43,11 +43,19 @@ if(MINTZ_BUILD_EXAMPLES)
 endif()
 
 if(BUILD_TESTING)
+  if(UNIX)
+    link_libraries(m)  # the maths library is separate on Linux
+  endif()
   add_executable(test_pullback tests/test_pullback.cpp)
   target_link_libraries(test_pullback mintz)
   # internal vector helpers
   target_include_directories(test_pullback PRIVATE src)
   add_test(NAME pullback COMMAND test_pullback)
+
+  add_executable(test_coordinates tests/test_coordinates.cpp)
+  target_link_libraries(test_coordinates mintz)
+  target_include_directories(test_coordinates PRIVATE src)
+  add_test(NAME coordinates COMMAND test_coordinates)
 
   add_executable(test_capi tests/test_capi.c)
   target_link_libraries(test_capi mintz)

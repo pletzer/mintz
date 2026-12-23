@@ -537,6 +537,96 @@ int main() {
     stokesOnSkeleton("affine", makeGrid(3, affine, true), 3, affine, 1e-11);
     stokesOnSkeleton("planar", makeGrid(3, projective, true, 4, 8), 3, projective, 1e-9);
 
+    {   // vertices very close to, but not exactly on, mesh faces, edges and corners
+        const Grid g = makeGrid(3, identity, true);
+        std::mt19937 gen(3);
+        std::uniform_real_distribution<double> u(-1, 1), any(0, 1);
+        std::uniform_int_distribution<int> grid(0, 3);
+        std::vector<std::vector<double>> data(4);
+        for (int k = 0; k < 4; ++k) data[k].assign(g.mesh.numberOf(k), 0.0);
+        double worst[4] = {0, 0, 0, 0};
+        for (const double offset : {1e-15, 1e-12, 1e-11, 2e-11, 5e-11, 1e-10, 3e-10, 1e-9, 3e-9,
+                                    1e-8, 1e-6})
+            for (int it = 0; it < 600; ++it) {
+                // vertices offset from a shared grid line, plane or point
+                const int k = it % 4, a = it / 4 % 3, b = (a + 1) % 3, shared = it / 12 % 3 + 1;
+                const double va = grid(gen) / 3.0, vb = grid(gen) / 3.0;
+                std::vector<V> s(k + 1);
+                for (int i = 0; i <= k; ++i) {
+                    V p{any(gen), any(gen), any(gen)};
+                    if (i < 2 || (shared == 1 && i < 3)) {
+                        p[a] = va;
+                        if (shared >= 2) p[b] = vb;
+                        if (shared == 3) p[(a + 2) % 3] = grid(gen) / 3.0;
+                    }
+                    for (int d = 0; d < 3; ++d)
+                        s[i][d] = std::min(1.0, std::max(0.0, p[d] + offset * u(gen)));
+                }
+                double size = 1;
+                if (k == 1) size = std::sqrt(dot(s[1] - s[0], s[1] - s[0]));
+                if (k == 2) size = std::sqrt(dot(cross(s[1] - s[0], s[2] - s[0]),
+                                                 cross(s[1] - s[0], s[2] - s[0])));
+                if (k == 3) size = std::abs(dot(s[1] - s[0], cross(s[2] - s[0], s[3] - s[0])));
+                if (size < 1e-4) continue;  // (nearly) singular
+                double cov = 0;
+                integrate(g, k, s, data[k], &cov);
+                worst[k] = std::max(worst[k], std::abs(cov - 1));
+            }
+        check("near faces and edges: points", worst[0], 1e-5);
+        check("near faces and edges: segments", worst[1], 1e-5);
+        check("near faces and edges: triangles", worst[2], 1e-5);
+        check("near faces and edges: tetrahedra", worst[3], 1e-5);
+
+        // far from the origin, where rounding errors are larger
+        const auto shifted = [](V p) { return V{p[0] + 1e6, p[1] + 1e6, p[2] + 1e6}; };
+        const Grid far = makeGrid(3, shifted, true);
+        const std::vector<double> none(far.mesh.numberOf(1), 0.0);
+        double farWorst = 0;
+        for (const double offset : {0.0, 1e-9, 1e-8, 1e-7})
+            for (int it = 0; it < 300; ++it) {
+                const int a = it % 3, b = (a + 1) % 3;
+                const double va = grid(gen) / 3.0, vb = grid(gen) / 3.0;
+                V s[2];
+                for (V& q : s) {
+                    V p{any(gen), any(gen), any(gen)};
+                    p[a] = va;
+                    p[b] = vb;
+                    for (int d = 0; d < 3; ++d) p[d] = std::min(1.0, std::max(0.0, p[d] + offset * u(gen)));
+                    q = shifted(p);
+                }
+                if (std::sqrt(dot(s[1] - s[0], s[1] - s[0])) < 1e-3) continue;
+                double cov = 0;
+                integrate(far, 1, {s[0], s[1]}, none, &cov);
+                farWorst = std::max(farWorst, std::abs(cov - 1));
+            }
+        check("near edges, mesh far from the origin: segments", farWorst, 1e-5);
+
+        // parts of the (straight) edges of a warped mesh
+        const Grid w = makeGrid(3, warped, true);
+        std::vector<double> edge(w.mesh.numberOf(1));
+        for (double& x : edge) x = u(gen);
+        double coverage = 0, value = 0;
+        for (std::size_t e = 0; e < edge.size(); ++e) {
+            std::int64_t v[2];
+            w.mesh.entityVertices(1, e, v);
+            const V x0 = w.point(v[0]), x1 = w.point(v[1]);
+            for (int it = 0; it < 5; ++it) {
+                const double t0 = any(gen), t1 = any(gen);
+                V p, q;
+                for (int d = 0; d < 3; ++d) {
+                    p[d] = x0[d] + t0 * (x1[d] - x0[d]);
+                    q[d] = x0[d] + t1 * (x1[d] - x0[d]);
+                }
+                double cov = 0;
+                const double got = integrate(w, 1, {p, q}, edge, &cov);
+                coverage = std::max(coverage, std::abs(cov - 1));
+                value = std::max(value, std::abs(got - (t1 - t0) * edge[e]));
+            }
+        }
+        check("parts of warped mesh edges: coverage", coverage, 1e-8);
+        check("parts of warped mesh edges: value", value, 1e-8);
+    }
+
     double err[3];
     {
         const Grid g = makeGrid(3, affine, true);

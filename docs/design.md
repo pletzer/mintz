@@ -10,7 +10,9 @@ simplex. This is done in two steps:
 1. `compute_weights` takes a collection of simplices and returns sparse weights,
    one row per simplex. This is the geometric, expensive part.
 2. `pullback` applies the weights to a field and returns one number per simplex:
-   `value = sum_i weight[i] * data[id[i]]`.
+   `value = sum_i weight[i] * data[id[i]]`. The field, and the result, can be in
+   double or single precision (sums are accumulated in double). Mesh points,
+   simplices and weights are always double.
 
 The simplex is straight in the coordinate system the mesh points are given in.
 Any coordinate system can be used; periodicity and folding are not handled.
@@ -73,6 +75,12 @@ The target simplex is clipped against every candidate tetrahedron (found with a
 bounding volume hierarchy). Each piece is integrated by Gauss quadrature, with
 the point mapped back to reference coordinates by Newton's method.
 
+First, each vertex of the simplex within 1e-9 (of the mesh's bounding box
+diagonal) of a tetrahedron face is moved onto it, and onto the edge or corner
+where such faces meet. Clipping then uses a tolerance at the rounding level.
+This way all faces through an edge agree about a vertex which is very close to
+it. Values can change by a relative amount of about 1e-9 as a consequence.
+
 A piece lying exactly in a face shared by two tetrahedra is assigned to one of
 them by symbolic perturbation: the simplex is imagined shifted by an
 infinitesimal vector. If the simplex lies on the domain boundary, the shift
@@ -96,9 +104,12 @@ lying inside the mesh.
 * Non-planar faces: there is also a geometric error which decreases as
   `face_subdivisions` increases. It limits how well Stokes' theorem holds.
 
-* One absolute tolerance (1e-11 of the diagonal of the mesh's bounding box) is
-  used to decide what lies in a face. Coordinates whose units differ by many
+* The tolerances are absolute, set from the diagonal of the mesh's bounding box. Coordinates whose units differ by many
   orders of magnitude should be rescaled.
+
+`tests/test_coordinates.cpp` checks coordinate independence: the same fields and
+targets give results on a rectilinear grid and in warped coordinates which
+converge to each other at about second order.
 
 ## Later
 

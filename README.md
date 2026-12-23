@@ -1,4 +1,7 @@
 # mintz
+
+[![CI](https://github.com/pletzer/mintz/actions/workflows/ci.yml/badge.svg)](https://github.com/pletzer/mintz/actions/workflows/ci.yml)
+
 mimetic interpolation in 3d
 
 Integrates discrete 0, 1, 2 and 3-forms, defined on an unstructured mesh of
@@ -33,6 +36,7 @@ mintz_mesh_compute_weights(mesh, 2, MINTZ_LAYOUT_UNIQUE, 2, triangles, &weights)
 /* arithmetic, for every field: data has one value per mesh face */
 double flux[2];
 mintz_mesh_pullback(weights, data, flux, 2);
+/* or mintz_mesh_pullback_float for a field and results in single precision */
 
 mintz_weights_del(weights);
 mintz_mesh_del(mesh);
