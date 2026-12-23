@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace mintz {
@@ -41,6 +42,10 @@ public:
     void setPoints(std::size_t numPoints, const double* xyz);
     // conn has 8*numCells vertex ids, VTK_HEXAHEDRON order
     void setConnectivity(std::size_t numCells, const std::int64_t* conn);
+    // set the points and connectivity from a legacy .vtk file holding an
+    // UNSTRUCTURED_GRID of hexahedra (or voxels); data arrays are ignored.
+    // Throws std::runtime_error.
+    void readVtk(const std::string& filename);
     void setQuadratureOrder(int n);    // Gauss points per direction, default 4
     void setFaceSubdivisions(int n);   // for non-planar faces, default 4
     // must be called after the setters and before the queries below.
@@ -51,6 +56,8 @@ public:
     std::int64_t numberOf(int degree) const;
     // length of a data array for the given layout
     std::int64_t numberOfDofs(int degree, Layout layout) const;
+    // coordinates of a vertex
+    void point(std::int64_t id, double* xyz) const;
     // number of DOFs of one cell: 8, 12, 6, 1
     static int dofsPerCell(int degree);
     // unique ids and orientation signs (local = sign * unique) of a cell's DOFs

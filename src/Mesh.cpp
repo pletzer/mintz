@@ -10,6 +10,7 @@
 #include "clip.hpp"
 #include "quadrature.hpp"
 #include "reference_cell.hpp"
+#include "vtk_reader.hpp"
 
 namespace mintz {
 
@@ -195,6 +196,20 @@ void Mesh::setPoints(std::size_t numPoints, const double* xyz) {
 void Mesh::setConnectivity(std::size_t numCells, const std::int64_t* conn) {
     impl_->conn.assign(conn, conn + 8 * numCells);
     impl_->built = false;
+}
+
+void Mesh::readVtk(const std::string& filename) {
+    std::vector<double> xyz;
+    std::vector<std::int64_t> conn;
+    mintz::readVtk(filename, xyz, conn);  // the mesh is unchanged if this throws
+    setPoints(xyz.size() / 3, xyz.data());
+    setConnectivity(conn.size() / 8, conn.data());
+}
+
+void Mesh::point(std::int64_t id, double* xyz) const {
+    if (id < 0 || id >= static_cast<std::int64_t>(impl_->points.size()))
+        throw std::out_of_range("mintz: point id out of range");
+    std::copy(impl_->points[id].begin(), impl_->points[id].end(), xyz);
 }
 
 void Mesh::setQuadratureOrder(int n) {

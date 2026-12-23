@@ -82,6 +82,22 @@ int mintz_mesh_set_connectivity(mintz_mesh* mesh, size_t num_cells, const int64_
     });
 }
 
+int mintz_mesh_read_vtk(mintz_mesh* mesh, const char* filename) {
+    return guard([&] {
+        require(mesh && filename);
+        mesh->mesh.readVtk(filename);
+        return MINTZ_SUCCESS;
+    });
+}
+
+int mintz_mesh_get_point(const mintz_mesh* mesh, int64_t id, double* xyz) {
+    return guard([&] {
+        require(mesh && xyz);
+        mesh->mesh.point(id, xyz);
+        return MINTZ_SUCCESS;
+    });
+}
+
 int mintz_mesh_set_quadrature_order(mintz_mesh* mesh, int order) {
     return guard([&] {
         require(mesh);

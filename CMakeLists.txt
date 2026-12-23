@@ -9,7 +9,7 @@ endif()
 
 include(GNUInstallDirs)
 
-add_library(mintz SHARED src/Mesh.cpp src/capi.cpp)
+add_library(mintz SHARED src/Mesh.cpp src/capi.cpp src/vtk_reader.cpp)
 target_include_directories(mintz PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
@@ -37,4 +37,8 @@ if(BUILD_TESTING)
   add_executable(test_simple_pullback tests/test_simple_pullback.c)
   target_link_libraries(test_simple_pullback mintz)
   add_test(NAME simple_pullback COMMAND test_simple_pullback)
+
+  add_executable(test_read_vtk tests/test_read_vtk.c)
+  target_link_libraries(test_read_vtk mintz)
+  add_test(NAME read_vtk COMMAND test_read_vtk ${CMAKE_CURRENT_SOURCE_DIR}/tests/data)
 endif()

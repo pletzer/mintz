@@ -36,6 +36,10 @@ void mintz_mesh_del(mintz_mesh* mesh);
 /* the arrays are copied */
 int mintz_mesh_set_points(mintz_mesh* mesh, size_t num_points, const double* xyz);
 int mintz_mesh_set_connectivity(mintz_mesh* mesh, size_t num_cells, const int64_t* conn);
+/* Set the points and connectivity from a legacy .vtk file (ASCII or binary)
+ * holding an UNSTRUCTURED_GRID of hexahedra or voxels. Data arrays are ignored.
+ * Call mintz_mesh_build afterwards. */
+int mintz_mesh_read_vtk(mintz_mesh* mesh, const char* filename);
 int mintz_mesh_set_quadrature_order(mintz_mesh* mesh, int order);
 int mintz_mesh_set_face_subdivisions(mintz_mesh* mesh, int n);
 int mintz_mesh_build(mintz_mesh* mesh);
@@ -43,6 +47,8 @@ int mintz_mesh_build(mintz_mesh* mesh);
 /* length of a data array of a k-form, degree = 0..3 */
 int mintz_mesh_get_number_of_dofs(const mintz_mesh* mesh, int degree, int layout,
                                   int64_t* n);
+/* the 3 coordinates of a vertex */
+int mintz_mesh_get_point(const mintz_mesh* mesh, int64_t id, double* xyz);
 /* unique ids and orientation signs of a cell's 8, 12, 6 or 1 DOFs;
  * ids or signs may be NULL */
 int mintz_mesh_get_cell_dofs(const mintz_mesh* mesh, int degree, int64_t cell,

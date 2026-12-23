@@ -38,6 +38,16 @@ mintz_weights_del(weights);
 mintz_mesh_del(mesh);
 ```
 
+A mesh can also be read from a file, instead of setting points and connectivity:
+
+```c
+mintz_mesh_read_vtk(mesh, "grid.vtk");  /* legacy format, UNSTRUCTURED_GRID */
+mintz_mesh_build(mesh);
+```
+
+Cells must be hexahedra or voxels. XML files (`.vtu`) are not supported, and data
+arrays in the file are ignored.
+
 `mintz_weights_get_arrays` gives access to the weights in compressed row form, e.g.
 to assemble a regridding matrix, and to the fraction of each simplex that lies
 inside the mesh. Parts outside contribute nothing. Check the return codes; `mintz_last_error()` describes the last failure.
