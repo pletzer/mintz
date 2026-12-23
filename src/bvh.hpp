@@ -39,19 +39,20 @@ public:
         if (!boxes_.empty()) split(0, static_cast<std::int64_t>(order_.size()));
     }
 
-    // call f(item) for every item whose box overlaps "query"
-    template <class F>
-    void query(const Box& query, double tol, F&& f) const {
+    // call f(item) for every item whose box satisfies "overlaps", which must be
+    // true for a box if it is true for a box inside it
+    template <class P, class F>
+    void query(P&& overlaps, F&& f) const {
         if (nodes_.empty()) return;
         std::vector<std::int64_t> stack{0};
         while (!stack.empty()) {
             const std::int64_t i = stack.back();
             stack.pop_back();
             const Node& n = nodes_[i];
-            if (!n.box.overlaps(query, tol)) continue;
+            if (!overlaps(n.box)) continue;
             if (n.right < 0) {
                 for (std::int64_t k = n.begin; k < n.end; ++k) {
-                    if (boxes_[order_[k]].overlaps(query, tol)) f(order_[k]);
+                    if (overlaps(boxes_[order_[k]])) f(order_[k]);
                 }
             } else {
                 stack.push_back(i + 1);

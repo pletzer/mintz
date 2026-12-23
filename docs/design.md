@@ -72,7 +72,8 @@ This assumes each cell is star shaped with respect to its centre, which is not
 checked.
 
 The target simplex is clipped against every candidate tetrahedron (found with a
-bounding volume hierarchy). Each piece is integrated by Gauss quadrature, with
+bounding volume hierarchy searched with the simplex itself, not its bounding
+box). Each piece is integrated by Gauss quadrature, with
 the point mapped back to reference coordinates by Newton's method.
 
 First, each vertex of the simplex within 1e-9 (of the mesh's bounding box

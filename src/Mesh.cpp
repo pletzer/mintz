@@ -9,6 +9,7 @@
 
 #include "bvh.hpp"
 #include "clip.hpp"
+#include "overlap.hpp"
 #include "quadrature.hpp"
 #include "reference_cell.hpp"
 #include "vtk_reader.hpp"
@@ -97,7 +98,7 @@ struct Mesh::Impl {
     void triangulate(Face& f) const;
     Vec3 invert(const Vec3 (&nodes)[8], const Vec3& x) const;
     Vec3 snap(const Vec3& x) const;
-    Vec3 inwardShift(const Simplex& target, const Box& box,
+    Vec3 inwardShift(const Simplex& target, const SimplexShape& shape,
                      const std::vector<std::int64_t>& cells) const;
     void integrate(std::int64_t cell, const Vec3 (&nodes)[8], const Simplex& s,
                    double* local) const;
@@ -150,7 +151,8 @@ Vec3 Mesh::Impl::snap(const Vec3& x) const {
     Box box;
     box.add(x);
     std::vector<std::int64_t> cells;
-    bvh.query(box, snapTol, [&](std::int64_t c) { cells.push_back(c); });
+    bvh.query([&](const Box& b) { return b.overlaps(box, snapTol); },
+              [&](std::int64_t c) { cells.push_back(c); });
     std::sort(cells.begin(), cells.end());
 
     std::vector<std::pair<double, Vec3>> near;  // signed distance, normal
@@ -208,7 +210,7 @@ Vec3 Mesh::Impl::snap(const Vec3& x) const {
 // The sum of the distinct inward normals of the boundary triangles in whose
 // planes the target lies, zero if there are none. Shifting a simplex on the
 // boundary in this direction moves it into the domain.
-Vec3 Mesh::Impl::inwardShift(const Simplex& target, const Box& box,
+Vec3 Mesh::Impl::inwardShift(const Simplex& target, const SimplexShape& shape,
                              const std::vector<std::int64_t>& cells) const {
     std::vector<Vec3> normals;
     for (std::int64_t c : cells) {
@@ -220,7 +222,7 @@ Vec3 Mesh::Impl::inwardShift(const Simplex& target, const Box& box,
             for (const auto& tri : face.tris) {
                 Box tb;
                 for (const Vec3& p : tri) tb.add(p);
-                if (!tb.overlaps(box, tol)) continue;
+                if (!shape.overlaps(tb)) continue;
                 const Plane plane = makePlane({tri[0], tri[1], tri[2]}, centre);
                 if (!liesIn(target, plane, tol)) continue;
                 bool isNew = true;
@@ -479,11 +481,8 @@ void Mesh::addSimplex(int degree, const double* vertices, Layout layout, Weights
     const int ndofs = dofsPerCell(degree);
 
     Simplex target{degree, {}};
-    Box box;
-    for (int i = 0; i <= degree; ++i) {
+    for (int i = 0; i <= degree; ++i)
         target.v[i] = m.snap({vertices[3 * i], vertices[3 * i + 1], vertices[3 * i + 2]});
-        box.add(target.v[i]);
-    }
     // measure (up to the factor 1/k!)
     auto measure = [degree](const Simplex& s) {
         if (degree == 0) return 1.0;
@@ -503,9 +502,13 @@ void Mesh::addSimplex(int degree, const double* vertices, Layout layout, Weights
     std::map<std::int64_t, double> sum;
     double covered = 0;
     std::vector<std::int64_t> cells;
-    m.bvh.query(box, m.tol, [&](std::int64_t c) { cells.push_back(c); });
+    // only the cells and tetrahedra which the simplex itself reaches, not all
+    // those in its bounding box
+    const SimplexShape shape(target, m.tol);
+    m.bvh.query([&](const Box& b) { return shape.overlaps(b); },
+                [&](std::int64_t c) { cells.push_back(c); });
     std::sort(cells.begin(), cells.end());
-    const Vec3 shift = m.inwardShift(target, box, cells);
+    const Vec3 shift = m.inwardShift(target, shape, cells);
 
     std::vector<Simplex> pieces, next;
     for (std::int64_t c : cells) {
@@ -522,7 +525,7 @@ void Mesh::addSimplex(int degree, const double* vertices, Layout layout, Weights
                 Box tb;
                 tb.add(centre);
                 for (const Vec3& p : tri) tb.add(p);
-                if (!tb.overlaps(box, m.tol)) continue;
+                if (!shape.overlaps(tb)) continue;
 
                 // the four planes of the tetrahedron (centre, triangle)
                 const Vec3 inner = 0.25 * (centre + tri[0] + tri[1] + tri[2]);
