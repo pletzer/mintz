@@ -40,7 +40,7 @@ jobs:
               -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
               -DCMAKE_SHARED_LINKER_FLAGS="-fsanitize=address,undefined"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Configure
         run: cmake -S . -B build ${{ matrix.options }}
       - name: Build
