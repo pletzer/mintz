@@ -53,6 +53,24 @@ compression is supported, not LZ4 or LZMA. Parallel `.pvtu` files are not read.
 to assemble a regridding matrix, and to the fraction of each simplex that lies
 inside the mesh. Parts outside contribute nothing. Check the return codes; `mintz_last_error()` describes the last failure.
 
+## Visualise
+
+`visualize_pullback` pulls fields back onto points, segments, triangles and
+tetrahedra, and writes the mesh and the targets, with their pullback values, to
+VTK files. Open them in ParaView, or use the script (needs `pip install vtk`):
+
+```bash
+./build/visualize_pullback - build
+python examples/render_pullback.py build
+```
+
+Replace `-` by a `.vtu` or `.vtk` file to use your own mesh.
+
+![pullback of 0, 1, 2 and 3-forms](docs/pullback.png)
+
+To look at your own targets, write them with `mintz_write_simplices_vtk` and the
+mesh with `mintz_mesh_write_vtk`.
+
 ## Conventions and accuracy
 
 See [docs/design.md](docs/design.md). In short, simplices are straight in the

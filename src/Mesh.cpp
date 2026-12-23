@@ -11,6 +11,7 @@
 #include "quadrature.hpp"
 #include "reference_cell.hpp"
 #include "vtk_reader.hpp"
+#include "vtk_writer.hpp"
 
 namespace mintz {
 
@@ -204,6 +205,13 @@ void Mesh::readVtk(const std::string& filename) {
     mintz::readVtk(filename, xyz, conn);  // the mesh is unchanged if this throws
     setPoints(xyz.size() / 3, xyz.data());
     setConnectivity(conn.size() / 8, conn.data());
+}
+
+void Mesh::writeVtk(const std::string& filename) const {
+    std::vector<double> xyz;
+    xyz.reserve(3 * impl_->points.size());
+    for (const Vec3& p : impl_->points) xyz.insert(xyz.end(), p.begin(), p.end());
+    writeHexahedra(filename, xyz, impl_->conn);
 }
 
 void Mesh::point(std::int64_t id, double* xyz) const {

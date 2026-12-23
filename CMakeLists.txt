@@ -9,7 +9,7 @@ endif()
 
 include(GNUInstallDirs)
 
-add_library(mintz SHARED src/Mesh.cpp src/capi.cpp src/vtk_reader.cpp src/vtu_reader.cpp)
+add_library(mintz SHARED src/Mesh.cpp src/capi.cpp src/vtk_reader.cpp src/vtu_reader.cpp src/vtk_writer.cpp)
 # optional: needed to read compressed .vtu files
 find_package(ZLIB)
 if(ZLIB_FOUND)
@@ -29,6 +29,19 @@ install(TARGETS mintz
 install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 
 include(CTest)
+
+option(MINTZ_BUILD_EXAMPLES "Build the example programs" ON)
+if(MINTZ_BUILD_EXAMPLES)
+  add_executable(visualize_pullback examples/visualize_pullback.c)
+  target_link_libraries(visualize_pullback mintz)
+  if(UNIX)
+    target_link_libraries(visualize_pullback m)
+  endif()
+  if(BUILD_TESTING)
+    add_test(NAME visualize_pullback COMMAND visualize_pullback)
+  endif()
+endif()
+
 if(BUILD_TESTING)
   add_executable(test_pullback tests/test_pullback.cpp)
   target_link_libraries(test_pullback mintz)

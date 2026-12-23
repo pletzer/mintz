@@ -98,6 +98,24 @@ int mintz_mesh_get_point(const mintz_mesh* mesh, int64_t id, double* xyz) {
     });
 }
 
+int mintz_mesh_write_vtk(const mintz_mesh* mesh, const char* filename) {
+    return guard([&] {
+        require(mesh && filename);
+        mesh->mesh.writeVtk(filename);
+        return MINTZ_SUCCESS;
+    });
+}
+
+int mintz_write_simplices_vtk(const char* filename, int degree, size_t num_simplices,
+                              const double* vertices, const double* values,
+                              const double* coverage) {
+    return guard([&] {
+        require(filename && (vertices || num_simplices == 0));
+        mintz::writeSimplicesVtk(filename, degree, num_simplices, vertices, values, coverage);
+        return MINTZ_SUCCESS;
+    });
+}
+
 int mintz_mesh_set_quadrature_order(mintz_mesh* mesh, int order) {
     return guard([&] {
         require(mesh);

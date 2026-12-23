@@ -46,6 +46,8 @@ public:
     // grid of hexahedra (or voxels); data arrays are ignored.
     // Throws std::runtime_error.
     void readVtk(const std::string& filename);
+    // write the points and cells to a legacy .vtk file
+    void writeVtk(const std::string& filename) const;
     void setQuadratureOrder(int n);    // Gauss points per direction, default 4
     void setFaceSubdivisions(int n);   // for non-planar faces, default 4
     // must be called after the setters and before the queries below.
@@ -77,5 +79,11 @@ private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };
+
+// Write k-simplices, numSimplices * (degree+1) * 3 values in "vertices", to a
+// legacy .vtk file with the cell data "pullback" (from values) and "coverage";
+// either array may be null. Throws std::runtime_error.
+void writeSimplicesVtk(const std::string& filename, int degree, std::size_t numSimplices,
+                       const double* vertices, const double* values, const double* coverage);
 
 } // namespace mintz

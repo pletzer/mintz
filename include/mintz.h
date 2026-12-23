@@ -40,6 +40,8 @@ int mintz_mesh_set_connectivity(mintz_mesh* mesh, size_t num_cells, const int64_
  * voxels, in an XML .vtu or legacy .vtk file. Data arrays are ignored.
  * Call mintz_mesh_build afterwards. */
 int mintz_mesh_read_vtk(mintz_mesh* mesh, const char* filename);
+/* write the points and cells to a legacy .vtk file */
+int mintz_mesh_write_vtk(const mintz_mesh* mesh, const char* filename);
 int mintz_mesh_set_quadrature_order(mintz_mesh* mesh, int order);
 int mintz_mesh_set_face_subdivisions(mintz_mesh* mesh, int n);
 int mintz_mesh_build(mintz_mesh* mesh);
@@ -84,6 +86,13 @@ int mintz_weights_get_sizes(const mintz_weights* weights, size_t* num_simplices,
 int mintz_weights_get_arrays(const mintz_weights* weights, const size_t** offsets,
                              const int64_t** ids, const double** values,
                              const double** coverage);
+
+/* For visualisation: write k-simplices, vertices[num_simplices*(degree+1)*3],
+ * to a legacy .vtk file with the cell data "pullback" (from values) and
+ * "coverage"; values or coverage may be NULL. */
+int mintz_write_simplices_vtk(const char* filename, int degree, size_t num_simplices,
+                              const double* vertices, const double* values,
+                              const double* coverage);
 
 #ifdef __cplusplus
 }

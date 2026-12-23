@@ -63,6 +63,30 @@ static void check_mesh(const char* filename) {
         CHECK(fabs(value - det / 6) < 1e-12);
     }
     mintz_weights_del(w);
+
+    /* write and read back */
+    {
+        mintz_mesh* copy = NULL;
+        double p[3], q[3];
+        int64_t ids[8], ids2[8];
+        int c, k;
+        CHECK(mintz_mesh_write_vtk(mesh, "copy.vtk") == MINTZ_SUCCESS);
+        CHECK(mintz_mesh_new(&copy) == MINTZ_SUCCESS);
+        CHECK(mintz_mesh_read_vtk(copy, "copy.vtk") == MINTZ_SUCCESS);
+        CHECK(mintz_mesh_build(copy) == MINTZ_SUCCESS);
+        for (c = 0; c < 12; ++c) {
+            CHECK(mintz_mesh_get_point(mesh, c, p) == MINTZ_SUCCESS);
+            CHECK(mintz_mesh_get_point(copy, c, q) == MINTZ_SUCCESS);
+            CHECK(p[0] == q[0] && p[1] == q[1] && p[2] == q[2]);
+        }
+        for (c = 0; c < 2; ++c) {
+            CHECK(mintz_mesh_get_cell_dofs(mesh, 0, c, ids, NULL) == MINTZ_SUCCESS);
+            CHECK(mintz_mesh_get_cell_dofs(copy, 0, c, ids2, NULL) == MINTZ_SUCCESS);
+            for (k = 0; k < 8; ++k) CHECK(ids[k] == ids2[k]);
+        }
+        mintz_mesh_del(copy);
+        remove("copy.vtk");
+    }
     mintz_mesh_del(mesh);
 }
 
