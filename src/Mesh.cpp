@@ -24,13 +24,13 @@ bool lexLess(const Vec3& a, const Vec3& b) { return a < b; }
 // Plane through three points. The result depends on the set of points only, so
 // that two tetrahedra sharing a triangle use bitwise identical planes (up to
 // the sign of the normal). The normal points towards "inner".
-Plane makePlane(std::array<Vec3, 3> t, const Vec3& inner, bool inclusive) {
+Plane makePlane(std::array<Vec3, 3> t, const Vec3& inner) {
     std::sort(t.begin(), t.end(), lexLess);
     Vec3 n = cross(t[1] - t[0], t[2] - t[0]);
     const double len = norm(n);
     if (len > 0) n = (1.0 / len) * n;
     if (dot(n, inner - t[0]) < 0) n = -1.0 * n;
-    return {n, t[0], inclusive};
+    return {n, t[0]};
 }
 
 // is the smallest height of the simplex within the tolerance, e.g. three aligned
@@ -93,6 +93,8 @@ struct Mesh::Impl {
     }
     void triangulate(Face& f) const;
     Vec3 invert(const Vec3 (&nodes)[8], const Vec3& x) const;
+    Vec3 inwardShift(const Simplex& target, const Box& box,
+                     const std::vector<std::int64_t>& cells) const;
     void integrate(std::int64_t cell, const Vec3 (&nodes)[8], const Simplex& s,
                    double* local) const;
 };
@@ -133,6 +135,36 @@ Vec3 Mesh::Impl::invert(const Vec3 (&nodes)[8], const Vec3& x) const {
         if (norm(step) < 1e-14) break;
     }
     return xi;
+}
+
+// The sum of the distinct inward normals of the boundary triangles in whose
+// planes the target lies, zero if there are none. Shifting a simplex on the
+// boundary in this direction moves it into the domain.
+Vec3 Mesh::Impl::inwardShift(const Simplex& target, const Box& box,
+                             const std::vector<std::int64_t>& cells) const {
+    std::vector<Vec3> normals;
+    for (std::int64_t c : cells) {
+        Vec3 centre{0, 0, 0};
+        for (int i = 0; i < 8; ++i) centre = centre + 0.125 * points[conn[8 * c + i]];
+        for (int f = 0; f < 6; ++f) {
+            const Face& face = faces[cellFace[6 * c + f]];
+            if (face.numCells != 1) continue;
+            for (const auto& tri : face.tris) {
+                Box tb;
+                for (const Vec3& p : tri) tb.add(p);
+                if (!tb.overlaps(box, tol)) continue;
+                const Plane plane = makePlane({tri[0], tri[1], tri[2]}, centre);
+                if (!liesIn(target, plane, tol)) continue;
+                bool isNew = true;
+                for (const Vec3& n : normals)
+                    if (norm(n - plane.n) < 1e-6) isNew = false;
+                if (isNew) normals.push_back(plane.n);
+            }
+        }
+    }
+    Vec3 sum{0, 0, 0};
+    for (const Vec3& n : normals) sum = sum + n;
+    return sum;
 }
 
 // add the integrals of the cell's basis forms over the simplex s
@@ -397,6 +429,7 @@ void Mesh::addSimplex(int degree, const double* vertices, Layout layout, Weights
     std::vector<std::int64_t> cells;
     m.bvh.query(box, m.tol, [&](std::int64_t c) { cells.push_back(c); });
     std::sort(cells.begin(), cells.end());
+    const Vec3 shift = m.inwardShift(target, box, cells);
 
     std::vector<Simplex> pieces, next;
     for (std::int64_t c : cells) {
@@ -418,22 +451,20 @@ void Mesh::addSimplex(int degree, const double* vertices, Layout layout, Weights
                 // the four planes of the tetrahedron (centre, triangle)
                 const Vec3 inner = 0.25 * (centre + tri[0] + tri[1] + tri[2]);
                 const Plane planes[4] = {
-                    makePlane({tri[0], tri[1], tri[2]}, inner, face.numCells == 1),
-                    makePlane({centre, tri[0], tri[1]}, inner, false),
-                    makePlane({centre, tri[1], tri[2]}, inner, false),
-                    makePlane({centre, tri[2], tri[0]}, inner, false)};
+                    makePlane({tri[0], tri[1], tri[2]}, inner),
+                    makePlane({centre, tri[0], tri[1]}, inner),
+                    makePlane({centre, tri[1], tri[2]}, inner),
+                    makePlane({centre, tri[2], tri[0]}, inner)};
                 pieces.assign(1, target);
                 for (const Plane& plane : planes) {
                     next.clear();
-                    for (const Simplex& s : pieces) clip(s, plane, m.tol, next);
+                    for (const Simplex& s : pieces) clip(s, plane, m.tol, shift, next);
                     pieces.swap(next);
                     if (pieces.empty()) break;
                 }
                 for (const Simplex& s : pieces) {
                     const double size = measure(s);
                     if (!(size > 1e-14 * total)) continue;
-                    // a point on a domain boundary can be in several tetrahedra
-                    if (degree == 0 && covered > 0) continue;
                     covered += size;
                     hit = true;
                     m.integrate(c, nodes, s, local);

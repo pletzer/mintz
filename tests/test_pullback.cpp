@@ -162,6 +162,108 @@ static void stokes(const Grid& g, const std::function<V(V)>& map, double (&err)[
     }
 }
 
+// Stokes' theorems for simplices whose vertices lie on the faces, edges and
+// corners of a mesh of n^3 cells with planar faces, the image of the unit cube
+// under "map" (which must map planes to planes). The domain is convex, so that
+// every simplex must be fully covered, also on the boundary.
+static void stokesOnSkeleton(const char* meshName, const Grid& g, int n,
+                             const std::function<V(V)>& map, double tol) {
+    std::mt19937 gen(2024);
+    std::uniform_real_distribution<double> u(-1, 1), any(0, 1);
+    std::uniform_int_distribution<int> grid(0, n), axis(0, 2);
+    std::vector<double> nodal(g.mesh.numberOf(0)), edge(g.mesh.numberOf(1)),
+        face(g.mesh.numberOf(2));
+    for (std::vector<double>* d : {&nodal, &edge, &face})
+        for (double& x : *d) x = u(gen);
+    const auto curl = curlData(g, edge);
+    const auto div = divData(g, face);
+    std::vector<double> grad(edge.size());
+    for (std::size_t e = 0; e < grad.size(); ++e) {
+        std::int64_t v[2];
+        g.mesh.entityVertices(1, e, v);
+        grad[e] = nodal[v[1]] - nodal[v[0]];
+    }
+
+    // every mesh vertex and every segment between two of them is covered once
+    {
+        const std::int64_t np = g.mesh.numberOf(0);
+        double worst = 0;
+        for (std::int64_t i = 0; i < np; ++i)
+            for (std::int64_t j = 0; j < np; ++j) {
+                double cov = 0;
+                if (i == j)
+                    integrate(g, 0, {g.point(i)}, nodal, &cov);
+                else
+                    integrate(g, 1, {g.point(i), g.point(j)}, edge, &cov);
+                worst = std::max(worst, std::abs(cov - 1));
+            }
+        char name[100];
+        std::snprintf(name, sizeof(name), "coverage, all vertices and segments, %s", meshName);
+        check(name, worst, tol);
+    }
+
+    const char* kinds[4] = {"in a face", "along an edge", "corner to corner", "mixed"};
+    for (int kind = 0; kind < 4; ++kind) {
+        double err[3] = {0, 0, 0}, worstCoverage = 0;
+        // integral, checking the coverage of simplices that are not singular
+        auto eval = [&](const std::vector<V>& s, const std::vector<double>& data) {
+            const int k = static_cast<int>(s.size()) - 1;
+            double cov = 0;
+            const double value = integrate(g, k, s, data, &cov);
+            bool regular = true;
+            if (k > 0) {
+                const V a = s[1] - s[0];
+                double size = std::sqrt(dot(a, a));
+                if (k == 2) {
+                    const V area = cross(a, s[2] - s[0]);
+                    size = std::sqrt(dot(area, area));
+                }
+                if (k == 3) size = std::abs(dot(a, cross(s[2] - s[0], s[3] - s[0])));
+                regular = size > 1e-6;
+            }
+            if (regular) worstCoverage = std::max(worstCoverage, std::abs(cov - 1));
+            return value;
+        };
+        for (int trial = 0; trial < 60; ++trial) {
+            // the plane or line shared by the constrained vertices
+            const int a0 = axis(gen), a1 = (a0 + 1) % 3;
+            const double v0 = double(grid(gen)) / n, v1 = double(grid(gen)) / n;
+            // the i-th vertex of a k-simplex
+            auto point = [&](int k, int i) {
+                V p{any(gen), any(gen), any(gen)};
+                if (kind == 0 && (k < 3 || i < 3)) p[a0] = v0;
+                if (kind == 1 && (i < 2 || k == 1)) p[a0] = v0, p[a1] = v1;
+                for (int a = 0; a < 3; ++a) {
+                    if (kind == 2 || (kind == 3 && any(gen) < 0.5)) p[a] = double(grid(gen)) / n;
+                }
+                return map(p);
+            };
+
+            const V a = point(1, 0), b = point(1, 1);
+            err[0] = std::max(err[0], std::abs(eval({a, b}, grad) - eval({b}, nodal) +
+                                               eval({a}, nodal)));
+
+            V p[4];
+            for (int i = 0; i < 3; ++i) p[i] = point(2, i);
+            const double circulation = eval({p[0], p[1]}, edge) + eval({p[1], p[2]}, edge) +
+                                       eval({p[2], p[0]}, edge);
+            err[1] = std::max(err[1], std::abs(circulation - eval({p[0], p[1], p[2]}, curl)));
+
+            for (int i = 0; i < 4; ++i) p[i] = point(3, i);
+            const double flux = eval({p[1], p[2], p[3]}, face) - eval({p[0], p[2], p[3]}, face) +
+                                eval({p[0], p[1], p[3]}, face) - eval({p[0], p[1], p[2]}, face);
+            err[2] = std::max(err[2], std::abs(flux - eval({p[0], p[1], p[2], p[3]}, div)));
+        }
+        char name[100];
+        for (int k = 1; k <= 3; ++k) {
+            std::snprintf(name, sizeof(name), "Stokes %d, %s, %s", k, kinds[kind], meshName);
+            check(name, err[k - 1], tol);
+        }
+        std::snprintf(name, sizeof(name), "coverage, %s, %s", kinds[kind], meshName);
+        check(name, worstCoverage, tol);
+    }
+}
+
 int main() {
     const auto identity = [](V p) { return p; };
     const auto affine = [](V p) {
@@ -430,6 +532,10 @@ int main() {
                                      ones, &cov);
         check("outside a sheared domain: tetrahedron", std::abs(got) + cov, 0);
     }
+
+    stokesOnSkeleton("uniform", makeGrid(3, identity, true), 3, identity, 1e-11);
+    stokesOnSkeleton("affine", makeGrid(3, affine, true), 3, affine, 1e-11);
+    stokesOnSkeleton("planar", makeGrid(3, projective, true, 4, 8), 3, projective, 1e-9);
 
     double err[3];
     {

@@ -74,9 +74,12 @@ bounding volume hierarchy). Each piece is integrated by Gauss quadrature, with
 the point mapped back to reference coordinates by Newton's method.
 
 A piece lying exactly in a face shared by two tetrahedra is assigned to one of
-them by symbolic perturbation (the simplex is imagined shifted by an
-infinitesimal generic vector). Faces on the domain boundary are inclusive.
-Nothing is counted twice.
+them by symbolic perturbation: the simplex is imagined shifted by an
+infinitesimal vector. If the simplex lies on the domain boundary, the shift
+points inwards (the sum of the inward normals of the boundary faces it lies in),
+otherwise in a generic direction. Since one shift is used for all tetrahedra,
+nothing is counted twice. On a non-convex domain, a simplex lying in boundary
+faces which face opposite ways can be only partly covered.
 
 A singular simplex (smallest height within the tolerance, e.g. coincident,
 aligned or coplanar points) gets no weights, so its pullback is zero. Its
