@@ -358,6 +358,79 @@ int main() {
         check("orientation: face flux is not zero", std::abs(flux) > 1e-3 ? 0 : 1, 0);
     }
 
+    {   // targets partly or completely outside the domain, the unit cube
+        const Grid g = makeGrid(2, identity, true);
+        const V c{2, 3, 4};
+        std::vector<std::vector<double>> data(4);
+        data[0].assign(g.mesh.numberOf(0), 1.0);
+        data[1] = gradientData(g, [&](V x) { return dot(c, x); });
+        data[2].resize(g.mesh.numberOf(2));  // flux of the constant vector c
+        for (std::size_t f = 0; f < data[2].size(); ++f) {
+            std::int64_t v[4];
+            g.mesh.entityVertices(2, f, v);
+            const V d1 = g.point(v[2]) - g.point(v[0]);
+            const V d2 = g.point(v[3]) - g.point(v[1]);
+            data[2][f] = 0.5 * dot(c, cross(d1, d2));
+        }
+        data[3].assign(g.mesh.numberOf(3), 0.125);  // unit density
+
+        // errors of the value and of the coverage
+        auto expect = [&](const char* name, const std::vector<V>& s, double value,
+                          double coverage) {
+            const int k = static_cast<int>(s.size()) - 1;
+            double cov = -1;
+            const double got = integrate(g, k, s, data[k], &cov);
+            check(name, std::max(std::abs(got - value), std::abs(cov - coverage)), 1e-12);
+        };
+
+        // completely outside
+        expect("outside: point", {{2, 2, 2}}, 0, 0);
+        expect("outside: point close to a face", {{-1e-6, 0.3, 0.4}}, 0, 0);
+        expect("outside: segment", {{1.5, 0.2, 0.3}, {2.5, 0.7, 0.4}}, 0, 0);
+        expect("outside: triangle", {{1.5, 0, 0}, {2, 0, 0}, {1.5, 1, 1}}, 0, 0);
+        expect("outside: tetrahedron", {{1.5, 0, 0}, {2, 0, 0}, {1.5, 1, 0}, {1.5, 0, 1}}, 0, 0);
+
+        // partly outside
+        expect("partly: segment", {{-0.5, 0.3, 0.3}, {0.5, 0.3, 0.3}}, 0.5 * c[0], 0.5);
+        expect("partly: segment through the domain", {{-1, 0.3, 0.6}, {2, 0.3, 0.6}}, c[0],
+               1.0 / 3);
+        expect("partly: segment along a domain edge", {{-0.5, 0, 0}, {0.5, 0, 0}}, 0.5 * c[0],
+               0.5);
+        // the part with x >= 0 has area 0.225 out of 0.3
+        expect("partly: triangle", {{-0.5, 0.2, 0.3}, {0.5, 0.2, 0.3}, {0.5, 0.8, 0.3}},
+               0.225 * c[2], 0.75);
+        // the part with x >= 0 is a tetrahedron of half the size
+        expect("partly: tetrahedron",
+               {{-0.4, 0.1, 0.1}, {0.4, 0.1, 0.1}, {-0.4, 0.9, 0.1}, {-0.4, 0.1, 0.9}},
+               0.4 * 0.4 * 0.4 / 6, 0.125);
+
+        // larger than the domain
+        expect("larger: triangle", {{-5, -5, 0.3}, {10, -5, 0.3}, {-5, 10, 0.3}}, c[2],
+               1 / 112.5);
+        expect("larger: tetrahedron", {{-1, -1, -1}, {9, -1, -1}, {-1, 9, -1}, {-1, -1, 9}}, 1,
+               6.0 / 1000);
+
+        // outside, touching the boundary
+        expect("touching: segment at a corner", {{-1, -1, -1}, {0, 0, 0}}, 0, 0);
+        expect("touching: triangle by an edge", {{0, 0.2, 0.2}, {0, 0.8, 0.2}, {-0.5, 0.5, 0.5}},
+               0, 0);
+        expect("touching: tetrahedron by a face",
+               {{0, 0.1, 0.1}, {0, 0.1, 0.9}, {0, 0.9, 0.1}, {-0.5, 0.3, 0.3}}, 0, 0);
+        // lying on the boundary counts in full
+        expect("on the boundary: triangle", {{0, 0.1, 0.1}, {0, 0.9, 0.1}, {0, 0.1, 0.9}},
+               0.32 * c[0], 1);
+
+        // a sheared mesh: inside its bounding box but outside the domain
+        const Grid sheared = makeGrid(2, affine, true);
+        const std::vector<double> ones(sheared.mesh.numberOf(3), 1.0);
+        double cov = -1;
+        const double got = integrate(sheared, 3,
+                                     {affine({-0.05, 0.9, 0.5}), affine({-0.3, 0.9, 0.5}),
+                                      affine({-0.05, 0.6, 0.5}), affine({-0.05, 0.9, 0.8})},
+                                     ones, &cov);
+        check("outside a sheared domain: tetrahedron", std::abs(got) + cov, 0);
+    }
+
     double err[3];
     {
         const Grid g = makeGrid(3, affine, true);
