@@ -3,7 +3,7 @@ mimetic interpolation in 3d
 
 Integrates discrete 0, 1, 2 and 3-forms, defined on an unstructured mesh of
 hexahedra, over points, line segments, triangles and tetrahedra. Lowest order
-Whitney elements. C++17 with a C API, no dependencies.
+Whitney elements. C++17 with a C API. The only dependency, zlib, is optional.
 
 ## Build and test
 
@@ -41,12 +41,13 @@ mintz_mesh_del(mesh);
 A mesh can also be read from a file, instead of setting points and connectivity:
 
 ```c
-mintz_mesh_read_vtk(mesh, "grid.vtk");  /* legacy format, UNSTRUCTURED_GRID */
+mintz_mesh_read_vtk(mesh, "grid.vtu");  /* .vtu or legacy .vtk unstructured grid */
 mintz_mesh_build(mesh);
 ```
 
-Cells must be hexahedra or voxels. XML files (`.vtu`) are not supported, and data
-arrays in the file are ignored.
+Cells must be hexahedra or voxels, and data arrays in the file are ignored.
+Compressed `.vtu` files need zlib (found by CMake if present); only zlib
+compression is supported, not LZ4 or LZMA. Parallel `.pvtu` files are not read.
 
 `mintz_weights_get_arrays` gives access to the weights in compressed row form, e.g.
 to assemble a regridding matrix, and to the fraction of each simplex that lies

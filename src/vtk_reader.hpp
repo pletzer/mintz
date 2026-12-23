@@ -1,4 +1,4 @@
-// Reader of the legacy VTK format, DATASET UNSTRUCTURED_GRID.
+// Reader of VTK unstructured grids.
 #pragma once
 #include <cstdint>
 #include <string>
@@ -6,8 +6,8 @@
 
 namespace mintz {
 
-// Read the points and the cells of a legacy .vtk file (ASCII or binary, file
-// versions with and without OFFSETS/CONNECTIVITY). All cells must be
+// Read the points and the cells of a legacy .vtk file (ASCII or binary) or an
+// XML .vtu file, recognised by its content. All cells must be
 // VTK_HEXAHEDRON or VTK_VOXEL; voxels are renumbered as hexahedra. "conn" gets
 // 8 vertex ids per cell. Point, cell and field data are ignored.
 // Throws std::runtime_error.

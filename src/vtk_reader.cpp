@@ -1,4 +1,5 @@
 #include "vtk_reader.hpp"
+#include "vtk_cells.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -103,11 +104,9 @@ private:
 
 } // namespace
 
-void readVtk(const std::string& filename, std::vector<double>& xyz,
-             std::vector<std::int64_t>& conn) {
-    std::ifstream file(filename, std::ios::binary);
-    if (!file) throw std::runtime_error("mintz: cannot open " + filename);
-    Parser p(std::string(std::istreambuf_iterator<char>(file), {}), filename);
+void parseLegacyVtk(std::string text, const std::string& name, std::vector<double>& xyz,
+                    std::vector<std::int64_t>& conn) {
+    Parser p(std::move(text), name);
 
     if (p.line().rfind("# vtk DataFile", 0) != 0) p.fail("not a legacy VTK file");
     p.line();  // title
@@ -179,27 +178,51 @@ void readVtk(const std::string& filename, std::vector<double>& xyz,
         }
     }
 
-    const std::size_t numCells = types.size();
-    if (offsets.size() != numCells + 1) p.fail("CELLS and CELL_TYPES differ in length");
+    if (offsets.size() != types.size() + 1) p.fail("CELLS and CELL_TYPES differ in length");
     conn.clear();
-    conn.reserve(8 * numCells);
-    for (std::size_t c = 0; c < numCells; ++c) {
+    appendHexahedra(name, types, offsets, ids, 0, static_cast<std::int64_t>(points.size() / 3),
+                    conn);
+    xyz = std::move(points);
+}
+
+void appendHexahedra(const std::string& name, const std::vector<std::int64_t>& types,
+                     const std::vector<std::int64_t>& offsets,
+                     const std::vector<std::int64_t>& ids, std::int64_t firstPoint,
+                     std::int64_t numPoints, std::vector<std::int64_t>& conn) {
+    auto fail = [&name](std::size_t c, const std::string& what) {
+        throw std::runtime_error("mintz: " + name + ": cell " + std::to_string(c) + what);
+    };
+    conn.reserve(conn.size() + 8 * types.size());
+    for (std::size_t c = 0; c < types.size(); ++c) {
         constexpr std::int64_t kVoxel = 11, kHexahedron = 12;
         if (types[c] != kVoxel && types[c] != kHexahedron)
-            p.fail("cell " + std::to_string(c) + " has type " + std::to_string(types[c]) +
-                   ", only hexahedra and voxels are supported");
+            fail(c, " has type " + std::to_string(types[c]) +
+                        ", only hexahedra and voxels are supported");
         const std::int64_t begin = offsets[c], end = offsets[c + 1];
         if (begin < 0 || end - begin != 8 || end > static_cast<std::int64_t>(ids.size()))
-            p.fail("cell " + std::to_string(c) + " does not have 8 vertices");
+            fail(c, " does not have 8 vertices");
         std::int64_t v[8];
         std::copy(ids.begin() + begin, ids.begin() + end, v);
+        for (std::int64_t& i : v) {
+            if (i < 0 || i >= numPoints) fail(c, " has a vertex id out of range");
+            i += firstPoint;
+        }
         if (types[c] == kVoxel) {  // x varies fastest in a voxel
             std::swap(v[2], v[3]);
             std::swap(v[6], v[7]);
         }
         conn.insert(conn.end(), v, v + 8);
     }
-    xyz = std::move(points);
+}
+
+void readVtk(const std::string& filename, std::vector<double>& xyz,
+             std::vector<std::int64_t>& conn) {
+    std::ifstream file(filename, std::ios::binary);
+    if (!file) throw std::runtime_error("mintz: cannot open " + filename);
+    std::string text(std::istreambuf_iterator<char>(file), {});
+    const std::size_t first = text.find_first_not_of(" \t\r\n");
+    if (first != std::string::npos && text[first] == '<') parseVtu(text, filename, xyz, conn);
+    else parseLegacyVtk(std::move(text), filename, xyz, conn);
 }
 
 } // namespace mintz

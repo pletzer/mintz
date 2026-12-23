@@ -36,8 +36,8 @@ void mintz_mesh_del(mintz_mesh* mesh);
 /* the arrays are copied */
 int mintz_mesh_set_points(mintz_mesh* mesh, size_t num_points, const double* xyz);
 int mintz_mesh_set_connectivity(mintz_mesh* mesh, size_t num_cells, const int64_t* conn);
-/* Set the points and connectivity from a legacy .vtk file (ASCII or binary)
- * holding an UNSTRUCTURED_GRID of hexahedra or voxels. Data arrays are ignored.
+/* Set the points and connectivity from an unstructured grid of hexahedra or
+ * voxels, in an XML .vtu or legacy .vtk file. Data arrays are ignored.
  * Call mintz_mesh_build afterwards. */
 int mintz_mesh_read_vtk(mintz_mesh* mesh, const char* filename);
 int mintz_mesh_set_quadrature_order(mintz_mesh* mesh, int order);

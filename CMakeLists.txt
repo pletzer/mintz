@@ -9,7 +9,13 @@ endif()
 
 include(GNUInstallDirs)
 
-add_library(mintz SHARED src/Mesh.cpp src/capi.cpp src/vtk_reader.cpp)
+add_library(mintz SHARED src/Mesh.cpp src/capi.cpp src/vtk_reader.cpp src/vtu_reader.cpp)
+# optional: needed to read compressed .vtu files
+find_package(ZLIB)
+if(ZLIB_FOUND)
+  target_link_libraries(mintz PRIVATE ZLIB::ZLIB)
+  target_compile_definitions(mintz PRIVATE MINTZ_HAVE_ZLIB)
+endif()
 target_include_directories(mintz PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
@@ -40,5 +46,6 @@ if(BUILD_TESTING)
 
   add_executable(test_read_vtk tests/test_read_vtk.c)
   target_link_libraries(test_read_vtk mintz)
-  add_test(NAME read_vtk COMMAND test_read_vtk ${CMAKE_CURRENT_SOURCE_DIR}/tests/data)
+  add_test(NAME read_vtk COMMAND test_read_vtk ${CMAKE_CURRENT_SOURCE_DIR}/tests/data
+    $<IF:$<BOOL:${ZLIB_FOUND}>,zlib,nozlib>)
 endif()
